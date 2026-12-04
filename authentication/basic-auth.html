@@ -143,13 +143,14 @@ input {
   .step-body, .bench, .facts { grid-template-columns: 1fr; }
 }
 </style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
 </head>
 <body>
 <main>
   <header>
     <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Authentication</a>
     <div class="head-row">
-      <h1>Basic Authentication</h1>
+      <div class="lp-title"><h1>Basic Authentication</h1><span class="lp-link"><span class="lp-dash" aria-hidden="true">–</span> <button type="button" class="lp-open" aria-haspopup="dialog">Learn prompt</button></span></div>
       <div class="switch" role="group" aria-label="Connection type">
         <button type="button" id="mode-http" data-mode="http" aria-pressed="true">HTTP</button>
         <button type="button" id="mode-https" data-mode="https" aria-pressed="false">HTTPS</button>
@@ -360,5 +361,25 @@ input {
   render(false);
 })();
 </script>
+<template id="learn-prompt">
+I am learning HTTP Basic Authentication. Act as a patient tutor and help me understand it well enough to explain it to a coworker.
+
+Cover exactly these points:
+1. The exchange on the wire: the browser requests a protected page, the server replies 401 with a WWW-Authenticate: Basic header, and the browser retries with an Authorization header.
+2. How the header is built: join username:password with a colon, Base64-encode it, and send "Authorization: Basic &lt;encoded>". Walk me through doing this by hand with a fake username and password.
+3. Encoding is not encryption: Base64 is a public format with no key, so anyone who captures the header can decode it and recover the password.
+4. Sent every time: there is no login step and no session. The password rides along on every request, so every request is a chance to leak it.
+5. Only as safe as TLS: over plain HTTP an eavesdropper reads the password directly. HTTPS hides the header in transit, but the server still receives the real password on every request and has to check it.
+
+How to teach me:
+- Start by asking what I already know about this, then adjust to my level.
+- Go one point at a time. Use real HTTP request and response examples (headers, status codes).
+- After each point, ask me a short question to check I understood before moving on.
+- Stay on this topic. If I ask about the next one in the series, say so briefly and bring me back.
+- When we have covered everything, give me a 5-question quiz and explain any answers I get wrong.
+
+Series for context: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC.
+</template>
+<script src="../assets/learn-prompt.js"></script>
 </body>
 </html>

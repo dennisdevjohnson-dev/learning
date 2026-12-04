@@ -40,3 +40,15 @@ plan.md                     this plan (committed, per the working agreement)
 - `python3 -m http.server -d . 8000`, then fetch `/`, `/authentication/` and each explainer with `curl` and confirm each returns 200. Then open the pages in a browser and click from Home to Authentication to an explainer and back.
 - Check dark mode and a narrow (mobile) width.
 - After Pages is enabled, `curl -I` the live URL and the `/authentication/` URL.
+
+---
+
+# Addendum: Learn prompt on each explainer (2026-12-04)
+
+**Request:** next to each explainer's title, show "Title – Learn prompt". Clicking it opens the prompt for that page with a Copy button, ready to paste into an AI chat to discuss exactly what the page covers.
+
+- `assets/learn-prompt.css` and `assets/learn-prompt.js` are shared by all explainers and use their existing tokens (`--panel`, `--ink`, `--safe`).
+- Each explainer's `<h1>` is wrapped in `.lp-title` with a dash and a `Learn prompt` button. The dash and button are held together (nowrap) so they wrap as one on phones.
+- The prompt text lives in each page's `<template id="learn-prompt">`. It lists the page's specific points, then asks the AI to tutor one point at a time, check understanding, and end with a 5-question quiz.
+- The dialog is a native modal `<dialog>`. It closes with ×, Esc or a backdrop click. Copy uses the Clipboard API, falls back to select + `execCommand`, and shows a "Copied" status.
+- **Verification:** the link checker, plus a headless-browser test (CDP) confirming that the link sits on the title line, the dialog opens as a modal with the page's prompt, Copy puts the exact text on the clipboard, × and the backdrop close it, and there are no JS errors. It's also checked in light, dark and phone widths. The new checks were confirmed failing against the live site before the change.

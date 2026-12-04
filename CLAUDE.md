@@ -11,5 +11,6 @@ A static site of learning explainers, served by GitHub Pages from `main` at the 
 - Keep all links relative so the site works under the `/learning/` Pages path.
 - The home and section pages use `assets/site.css`. Explainers keep their own inline CSS but share the same design tokens and IBM Plex fonts.
 - Every explainer has a `← <Section>` back link at the top of its `<header>`.
+- Every explainer has a `– Learn prompt` link beside its `<h1>` (`assets/learn-prompt.css` and `.js`). The prompt in its `<template id="learn-prompt">` must cover exactly what that page teaches, so update it whenever the page content changes.
 - When you add or remove a topic, update the topic count on its home page card.
 - The repo is public. Only general concepts go here, with nothing employer-specific.

@@ -1,0 +1,36 @@
+/* "Learn prompt" link beside an explainer's title, and the dialog it opens.
+   Uses the explainers' own tokens (--panel, --ink, --muted, --line, --safe). */
+.lp-title { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .45em; }
+.lp-link { white-space: nowrap; }
+.lp-dash { font: 600 1.6rem var(--display); color: var(--muted); margin-right: .2em; }
+.lp-open {
+  font: 600 1.15rem var(--display); letter-spacing: .01em;
+  color: var(--safe); background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
+}
+.lp-open:hover { text-decoration-thickness: 2px; }
+.lp-open:focus-visible { outline: 3px solid var(--safe); outline-offset: 3px; border-radius: 3px; }
+
+.lp-dialog {
+  width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+  padding: 20px; font-family: var(--body);
+}
+.lp-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.lp-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.lp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.lp-head h2 { font: 600 1.3rem var(--display); margin: 0; }
+.lp-close { font: 400 1.6rem/1 var(--body); color: var(--muted); background: none; border: 0; cursor: pointer; padding: 0 4px; }
+.lp-hint { color: var(--muted); margin: 0; font-size: .92rem; }
+.lp-text {
+  width: 100%; min-height: 260px; flex: 1; resize: vertical;
+  font: 400 .85rem/1.5 var(--mono); color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; padding: 12px;
+}
+.lp-actions { display: flex; align-items: center; gap: 12px; }
+.lp-copy {
+  font: 600 .9rem var(--mono); padding: 9px 18px; border-radius: 8px; cursor: pointer;
+  background: var(--safe); color: var(--panel); border: 1px solid var(--safe);
+}
+.lp-copy:focus-visible, .lp-close:focus-visible { outline: 3px solid var(--safe); outline-offset: 2px; }
+.lp-status { font: 500 .85rem var(--mono); color: var(--safe); }
