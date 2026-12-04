@@ -106,6 +106,7 @@ td.empty { color: var(--muted); font-style: italic; font-family: var(--body); }
 @media (max-width: 460px) { .pair { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .box { transition: none; } }
 </style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
 </head>
 <body>
 <main>
@@ -341,5 +342,18 @@ td.empty { color: var(--muted); font-style: italic; font-family: var(--body); }
   render();
 })();
 </script>
+<script type="text/plain" id="learn-prompt">
+I am learning session-based authentication with cookies. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC.
+
+Cover exactly these points:
+1. Log in once: the server checks the password one time, writes a session record in its own store, and returns a meaningless random session ID in a cookie (for example Set-Cookie: sid=...; HttpOnly; Secure; SameSite=Lax). After that the browser sends only the cookie, and the server looks the ID up. This is stateful auth: the server remembers you.
+2. The ID is the key: the cookie holds no data, just a random ID. Whoever holds it is logged in, so a stolen cookie works for the attacker. That is why the cookie should be marked HttpOnly and Secure.
+3. Logout really works: because the server owns the record, deleting it kills the session instantly and a stolen ID stops working. Tokens like JWT lose this, which is why they need short lifetimes.
+4. State has to be shared: behind a load balancer with two servers that each keep sessions in their own memory, every other request fails because the other server has never seen the session. The fix is a shared store such as Redis that every server reads, or sticky sessions.
+5. That cost of sharing state is what pushed the industry toward stateless tokens.
+
+Use real HTTP request and response examples (headers, status codes) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
 </body>
 </html>

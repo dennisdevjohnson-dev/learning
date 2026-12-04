@@ -118,6 +118,7 @@ input { font: 500 1rem var(--mono); padding: 9px 10px; border-radius: 8px; width
   .step-body, .bench, .facts { grid-template-columns: 1fr; }
 }
 </style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
 </head>
 <body>
 <main>
@@ -384,5 +385,19 @@ input { font: 500 1rem var(--mono); padding: 9px 10px; border-radius: 8px; width
   render(false);
 })();
 </script>
+<script type="text/plain" id="learn-prompt">
+I am learning HTTP Digest Authentication. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC.
+
+Cover exactly these points:
+1. Why it exists: it fixes Basic's biggest problem. The password itself never crosses the wire.
+2. Challenge-response: the server sends a fresh random nonce in WWW-Authenticate, and the browser proves it knows the password by sending back a hash mixed with that nonce. It is the same challenge-response idea NTLM uses.
+3. The math: HA1 = MD5(username:realm:password), HA2 = MD5(method:uri), response = MD5(HA1:nonce:nc:cnonce:qop:HA2). Only the response (plus non-secret fields) is sent. Walk me through computing one by hand.
+4. Why replay fails: a new nonce changes the response completely even though the password is the same, so a captured response cannot be reused.
+5. The offline attack: an eavesdropper who captures the username, nonce, cnonce and response can guess passwords and run the same math until one matches. MD5 is fast, so a GPU can try billions of guesses per second with no lockout. Weak passwords fall quickly.
+6. Password equivalent on the server: the server stores HA1. Anyone who steals HA1 can answer any challenge without knowing the password, the same weakness as pass-the-hash in NTLM.
+
+Use real HTTP request and response examples (headers, status codes) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
 </body>
 </html>

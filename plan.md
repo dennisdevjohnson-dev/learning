@@ -40,3 +40,17 @@ plan.md                     this plan (committed, per the working agreement)
 - `python3 -m http.server -d . 8000`, then fetch `/`, `/authentication/` and each explainer with `curl` and confirm each returns 200. Then open the pages in a browser and click from Home to Authentication to an explainer and back.
 - Check dark mode and a narrow (mobile) width.
 - After Pages is enabled, `curl -I` the live URL and the `/authentication/` URL.
+
+---
+
+# Addendum: Learn prompt on each explainer (2026-12-04)
+
+**Request:** next to each explainer's title, show "Title – Learn prompt". Clicking it opens the prompt for that page with a Copy button, ready to paste into an AI chat to discuss exactly what the page covers.
+
+- `assets/learn-prompt.css` and `assets/learn-prompt.js` are shared by all explainers and use their existing tokens (`--panel`, `--ink`, `--safe`).
+- `learn-prompt.js` wraps the page's `header h1` in `.lp-title` and adds a dash plus a `Learn prompt` button. The dash and button are held together (nowrap) so they wrap as one on phones. Pages don't hand-copy this markup.
+- Each page's prompt lives in `<script type="text/plain" id="learn-prompt">`, so the text is kept verbatim (e.g. `<encoded>` isn't parsed as markup). It holds only the page-specific points and the series line. The JS appends the shared "How to teach me" block: one point at a time, check understanding, end with a 5-question quiz.
+- The dialog is a native modal `<dialog>` with an inner `.lp-box`. It closes with ×, Esc, or a backdrop click, but only when both mouse press and release land outside the box, so clicks in its padding and text-selection drags don't close it. Copy uses the Clipboard API, falls back to select + `execCommand`, and shows a "Copied" status.
+- `scripts/check_links.py` became `scripts/check_site.py`. It also fails if an explainer lacks its back link, the Learn prompt assets, or prompt text.
+- The browser test is committed as `scripts/browser_test.mjs`. It serves the repo itself or takes `BASE=<url>`, finds the sections and topics from the cards, and checks navigation, every control, and the Learn prompt: placement, modal, exact clipboard copy, resize, padding/gap/drag clicks staying open, and backdrop/×/Esc closing.
+- **Verification:** both scripts pass. The Learn prompt checks were confirmed failing against the live site before the change. The code review's dialog-closing and resize bugs were reproduced by the browser test (12 failures) before being fixed. Screenshots were checked in light, dark and phone widths.
