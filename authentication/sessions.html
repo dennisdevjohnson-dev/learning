@@ -112,7 +112,7 @@ td.empty { color: var(--muted); font-style: italic; font-family: var(--body); }
 <main>
   <header>
     <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Authentication</a>
-    <div class="lp-title"><h1>Sessions and Cookies</h1><span class="lp-link"><span class="lp-dash" aria-hidden="true">–</span> <button type="button" class="lp-open" aria-haspopup="dialog">Learn prompt</button></span></div>
+    <h1>Sessions and Cookies</h1>
     <p class="lede">Log in once. The server checks your password, writes a session record in its own store, and hands the browser a meaningless random ID in a cookie. From then on the browser sends only that ID, and the server looks it up. This is <strong>stateful</strong> auth: the server remembers you.</p>
   </header>
 
@@ -342,25 +342,18 @@ td.empty { color: var(--muted); font-style: italic; font-family: var(--body); }
   render();
 })();
 </script>
-<template id="learn-prompt">
-I am learning session-based authentication with cookies. Act as a patient tutor and help me understand it well enough to explain it to a coworker.
+<script type="text/plain" id="learn-prompt">
+I am learning session-based authentication with cookies. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC.
 
 Cover exactly these points:
-1. Log in once: the server checks the password one time, writes a session record in its own store, and returns a meaningless random session ID in a Set-Cookie header. After that the browser sends only the cookie, and the server looks the ID up. This is stateful auth: the server remembers you.
-2. The ID is the key: the cookie holds no user data, just a random ID. Whoever holds it is logged in, so a stolen cookie works for the attacker. Explain the HttpOnly and Secure cookie flags and what each one protects against.
-3. Logout really works: because the server owns the record, deleting it kills the session instantly and a stolen ID stops working. Contrast this with JWTs, which cannot be revoked as easily and so need short lifetimes.
-4. State has to be shared: behind a load balancer with two servers that each keep sessions in their own memory, every other request fails because the other server has never seen the session. Explain the two fixes, a shared store such as Redis or sticky sessions, and their tradeoffs.
-5. Why this cost pushed the industry toward stateless tokens.
+1. Log in once: the server checks the password one time, writes a session record in its own store, and returns a meaningless random session ID in a cookie (for example Set-Cookie: sid=...; HttpOnly; Secure; SameSite=Lax). After that the browser sends only the cookie, and the server looks the ID up. This is stateful auth: the server remembers you.
+2. The ID is the key: the cookie holds no data, just a random ID. Whoever holds it is logged in, so a stolen cookie works for the attacker. That is why the cookie should be marked HttpOnly and Secure.
+3. Logout really works: because the server owns the record, deleting it kills the session instantly and a stolen ID stops working. Tokens like JWT lose this, which is why they need short lifetimes.
+4. State has to be shared: behind a load balancer with two servers that each keep sessions in their own memory, every other request fails because the other server has never seen the session. The fix is a shared store such as Redis that every server reads, or sticky sessions.
+5. That cost of sharing state is what pushed the industry toward stateless tokens.
 
-How to teach me:
-- Start by asking what I already know about this, then adjust to my level.
-- Go one point at a time. Use real HTTP request and response examples (headers, status codes).
-- After each point, ask me a short question to check I understood before moving on.
-- Stay on this topic. If I ask about the next one in the series, say so briefly and bring me back.
-- When we have covered everything, give me a 5-question quiz and explain any answers I get wrong.
-
-Series for context: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC.
-</template>
+Use real HTTP request and response examples (headers, status codes) when you explain.
+</script>
 <script src="../assets/learn-prompt.js"></script>
 </body>
 </html>
