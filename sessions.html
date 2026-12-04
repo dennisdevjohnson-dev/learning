@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sessions and Cookies</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a live lab bench. Browser cookie jar on the left, servers and their
+   session stores on the right, a request log below. Buttons drive real state. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --sid: #1d5fbf; --sid-bg: #e3edfc;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+.sid { color: var(--sid); background: var(--sid-bg); padding: 0 .25em; border-radius: 3px; font-family: var(--mono); }
+.cred { color: var(--cred); background: var(--cred-bg); padding: 0 .25em; border-radius: 3px; font-family: var(--mono); }
+section { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+
+.controls { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row .label { font-size: .8rem; color: var(--muted); min-width: 92px; }
+.btn { font: 600 .88rem var(--body); padding: 8px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn.ghost { background: transparent; color: var(--ink); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn:disabled { opacity: .35; cursor: default; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); flex-wrap: wrap; }
+.seg button { font: 500 .82rem var(--body); padding: 7px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+button:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+
+.lab { display: grid; grid-template-columns: 220px 1fr; gap: 14px; align-items: stretch; }
+.box { border: 1.5px solid var(--ink); border-radius: 10px; padding: 12px; background: var(--panel); display: flex; flex-direction: column; gap: 8px; min-width: 0; transition: box-shadow .2s; }
+.box.hot { box-shadow: 0 0 0 3px var(--sid); }
+.box.hot.fail { box-shadow: 0 0 0 3px var(--danger); }
+.box .sub { font: 400 .72rem var(--mono); color: var(--muted); }
+.jar { font: 500 .8rem var(--mono); padding: 8px; border-radius: 6px; background: var(--paper); border: 1px dashed var(--line); min-height: 2.6em; overflow-wrap: anywhere; }
+.attacker { border-color: var(--danger); }
+.attacker h3 { color: var(--danger); }
+.servers { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lb { text-align: center; font: 600 .8rem var(--mono); color: var(--muted); padding: 6px; border: 1px dashed var(--line); border-radius: 8px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.store { display: flex; flex-direction: column; gap: 4px; }
+.store .tag, .tag { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font: 500 .76rem var(--mono); }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+th { color: var(--muted); font-weight: 500; }
+td.empty { color: var(--muted); font-style: italic; font-family: var(--body); }
+.shared { border-color: var(--sid); }
+
+.log { display: flex; flex-direction: column; gap: 8px; }
+.entry { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+.pill { font: 600 .72rem var(--mono); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.ok { color: var(--safe); background: var(--safe-bg); }
+.pill.bad { color: var(--danger); background: var(--danger-bg); }
+.pill.info { color: var(--sid); background: var(--sid-bg); }
+.entry p { font-size: .9rem; }
+.entry pre { margin: 6px 0 0; font-size: .74rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+
+.try { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--sid); background: var(--sid-bg); }
+.next i { font-style: normal; color: var(--muted); }
+@media (max-width: 680px) {
+  h1 { font-size: 1.7rem; }
+  .lab, .facts { grid-template-columns: 1fr; }
+}
+@media (max-width: 460px) { .pair { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .box { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sessions and Cookies</h1>
+    <p class="lede">Log in once. The server checks your password, writes a session record in its own store, and hands the browser a meaningless random ID in a cookie. From then on the browser sends only that ID, and the server looks it up. This is <strong>stateful</strong> auth: the server remembers you.</p>
+  </header>
+
+  <section aria-labelledby="h-lab">
+    <h2 id="h-lab">The lab</h2>
+    <div class="panel controls">
+      <div class="row">
+        <span class="label">Browser</span>
+        <button type="button" class="btn" id="b-login">Log in as alice</button>
+        <button type="button" class="btn ghost" id="b-get">Open /reports</button>
+        <button type="button" class="btn ghost" id="b-logout">Log out</button>
+      </div>
+      <div class="row">
+        <span class="label">Attacker</span>
+        <button type="button" class="btn danger" id="b-steal">Steal the cookie</button>
+        <button type="button" class="btn ghost" id="b-use">Use stolen cookie</button>
+      </div>
+      <div class="row">
+        <span class="label">Servers</span>
+        <div class="seg" role="group" aria-label="Server layout">
+          <button type="button" data-mode="single" aria-pressed="true">One server</button>
+          <button type="button" data-mode="local" aria-pressed="false">Two servers, own memory</button>
+          <button type="button" data-mode="shared" aria-pressed="false">Two servers, shared Redis</button>
+        </div>
+        <button type="button" class="btn ghost" id="b-reset">Reset</button>
+      </div>
+    </div>
+
+    <div class="lab">
+      <div class="servers" style="gap:14px">
+        <div class="box" id="box-browser">
+          <h3>Browser</h3>
+          <span class="tag">Cookie jar · intranet.example.com</span>
+          <div class="jar" id="jar"></div>
+        </div>
+        <div class="box attacker" id="box-attacker">
+          <h3>Attacker</h3>
+          <span class="tag">Copied cookie</span>
+          <div class="jar" id="stolen"></div>
+        </div>
+      </div>
+      <div class="servers">
+        <div class="lb" id="lb" hidden>load balancer · round robin · next request → <span id="lb-next">A</span></div>
+        <div class="pair" id="pair">
+          <div class="box" id="box-A">
+            <h3 id="title-A">Server</h3>
+            <span class="sub" id="sub-A">session store: in memory</span>
+            <div class="store" id="store-A"></div>
+          </div>
+          <div class="box" id="box-B" hidden>
+            <h3>Server B</h3>
+            <span class="sub" id="sub-B">session store: in memory</span>
+            <div class="store" id="store-B"></div>
+          </div>
+        </div>
+        <div class="box shared" id="box-redis" hidden>
+          <h3>Redis</h3>
+          <span class="sub">shared session store, both servers read it</span>
+          <div class="store" id="store-R"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-log">
+    <h2 id="h-log">What just happened</h2>
+    <div class="log" id="log" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-try">
+    <h2 id="h-try">Try this</h2>
+    <div class="panel">
+      <ol class="try">
+        <li>Log in, then open /reports a few times. The password went over once. After that, only the cookie.</li>
+        <li>Steal the cookie and use it. It works: whoever holds the ID is you.</li>
+        <li>Log out, then use the stolen cookie again. The server deleted the record, so the stolen ID is dead.</li>
+        <li>Switch to two servers with their own memory. Log in, then open /reports twice. Every other request fails, because server B has never heard of your session.</li>
+        <li>Switch to shared Redis and repeat. Both servers find the session.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>The ID is the key</h3><p>The cookie holds no data, just a random ID. Steal it and you are logged in. That is why it should be marked <code>HttpOnly</code> and <code>Secure</code>.</p></div>
+      <div class="panel"><h3>Logout really works</h3><p>The server owns the record, so deleting it kills the session instantly. Tokens like JWT lose this, which is why they need short lifetimes.</p></div>
+      <div class="panel"><h3>State has to be shared</h3><p>Behind a load balancer every server needs the same store, or you need sticky sessions. That cost pushed the industry toward stateless tokens.</p></div>
+    </div>
+    <div class="next" aria-label="Where sessions sit in the history">
+      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span class="here">Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var TTL = 30;
+  var st;
+
+  function fresh(mode) {
+    return { mode: mode || 'single', cookie: null, stolen: null, next: 'A', clock: 0,
+             stores: { A: {}, B: {}, R: {} }, log: [], hot: null, fail: false };
+  }
+  st = fresh();
+
+  function rid() {
+    var a = new Uint8Array(12), s = '';
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+    else for (var i = 0; i < 12; i++) a[i] = Math.floor(Math.random() * 256);
+    for (var j = 0; j < 12; j++) s += ('0' + a[j].toString(16)).slice(-2);
+    return s;
+  }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function short(sid) { return sid ? sid.slice(0, 10) + '…' : ''; }
+
+  function route() {
+    if (st.mode === 'single') return 'A';
+    var s = st.next; st.next = s === 'A' ? 'B' : 'A'; return s;
+  }
+  function storeFor(server) { return st.mode === 'shared' ? 'R' : server; }
+  function serverName(s) { return st.mode === 'single' ? 'the server' : 'server ' + s; }
+
+  function add(kind, pill, text, msg) {
+    st.clock++;
+    st.log.unshift({ kind: kind, pill: pill, text: text, msg: msg });
+    if (st.log.length > 6) st.log.length = 6;
+  }
+
+  function login() {
+    var s = route(), sid = rid(), store = st.stores[storeFor(s)];
+    store[sid] = { user: 'alice', roles: 'reader', exp: TTL + 'm' };
+    st.cookie = sid; st.hot = s; st.fail = false;
+    add('ok', 'login', 'Password checked once by ' + serverName(s) + '. It created a session record and sent back a random ID.',
+      'POST /login  user=alice&password=••••••\n→ 200 OK\n  Set-Cookie: sid=' + sid + '; HttpOnly; Secure; SameSite=Lax');
+  }
+  function request(who) {
+    var sid = who === 'attacker' ? st.stolen : st.cookie, s = route();
+    var store = st.stores[storeFor(s)], rec = sid && store[sid];
+    st.hot = s; st.fail = !rec;
+    var actor = who === 'attacker' ? 'Attacker' : 'Browser';
+    if (!sid) {
+      add('bad', '401', actor + ' has no cookie, so ' + serverName(s) + ' sends it to the login page.',
+        'GET /reports\n→ 302 Found  Location: /login');
+    } else if (rec) {
+      add(who === 'attacker' ? 'bad' : 'ok', '200',
+        actor + ' sent only the cookie. ' + serverName(s).replace(/^./, function (c) { return c.toUpperCase(); }) +
+        ' found sid ' + short(sid) + ' → ' + rec.user + (who === 'attacker' ? '. The attacker is now alice.' : '. Page returned.'),
+        'GET /reports\nCookie: sid=' + sid + '\n→ 200 OK');
+    } else {
+      var why = st.mode === 'local' && (st.stores[s === 'A' ? 'B' : 'A'][sid])
+        ? ' That session lives in the other server\'s memory.'
+        : ' No such session in the store.';
+      add('bad', '401', actor + ' sent sid ' + short(sid) + ' but ' + serverName(s) + ' could not find it.' + why,
+        'GET /reports\nCookie: sid=' + sid + '\n→ 302 Found  Location: /login');
+    }
+  }
+  function logout() {
+    if (!st.cookie) { add('info', 'logout', 'Nothing to log out of: the browser has no cookie.', ''); st.hot = null; return; }
+    var s = route(), key = storeFor(s), had = !!st.stores[key][st.cookie], sid = st.cookie;
+    delete st.stores[key][sid];
+    st.cookie = null; st.hot = s; st.fail = !had;
+    add(had ? 'ok' : 'bad', 'logout',
+      had ? serverName(s).replace(/^./, function (c) { return c.toUpperCase(); }) + ' deleted the session record. Any copy of that ID is now useless.'
+          : 'The logout landed on ' + serverName(s) + ', which never had this session. The browser forgot the cookie, but the record still lives on the other server.',
+      'POST /logout\nCookie: sid=' + sid + '\n→ 200 OK  Set-Cookie: sid=; Max-Age=0');
+  }
+  function steal() {
+    st.hot = null;
+    if (!st.cookie) { add('info', 'steal', 'Nothing to steal yet. Log in first.', ''); return; }
+    st.stolen = st.cookie;
+    add('bad', 'stolen', 'The attacker copied sid ' + short(st.stolen) + ' (malware, an XSS bug without HttpOnly, or plain HTTP on café Wi-Fi). No password needed.', '');
+  }
+
+  function table(key) {
+    var rows = Object.keys(st.stores[key]);
+    if (!rows.length) return '<table><tr><td class="empty">No sessions</td></tr></table>';
+    return '<table><tr><th>sid</th><th>user</th><th>expires</th></tr>' + rows.map(function (sid) {
+      var r = st.stores[key][sid];
+      return '<tr><td><span class="sid">' + esc(short(sid)) + '</span></td><td>' + esc(r.user) + '</td><td>' + esc(r.exp) + '</td></tr>';
+    }).join('') + '</table>';
+  }
+
+  function render() {
+    var two = st.mode !== 'single';
+    $('jar').innerHTML = st.cookie ? 'sid=<span class="sid">' + esc(st.cookie) + '</span><br><span style="color:var(--muted)">HttpOnly · Secure · SameSite=Lax</span>' : '<span style="color:var(--muted)">empty</span>';
+    $('stolen').innerHTML = st.stolen ? 'sid=<span class="sid">' + esc(st.stolen) + '</span>' : '<span style="color:var(--muted)">nothing yet</span>';
+    $('lb').hidden = !two;
+    $('lb-next').textContent = st.next;
+    $('box-B').hidden = !two;
+    $('box-redis').hidden = st.mode !== 'shared';
+    $('title-A').textContent = two ? 'Server A' : 'Server';
+    var local = st.mode !== 'shared';
+    $('sub-A').textContent = local ? 'session store: in memory' : 'session store: Redis (below)';
+    $('sub-B').textContent = local ? 'session store: in memory' : 'session store: Redis (below)';
+    $('store-A').innerHTML = local ? table('A') : '';
+    $('store-B').innerHTML = local ? table('B') : '';
+    $('store-R').innerHTML = table('R');
+    ['A', 'B'].forEach(function (s) {
+      $('box-' + s).className = 'box' + (st.hot === s ? ' hot' + (st.fail ? ' fail' : '') : '');
+    });
+    $('b-use').disabled = !st.stolen;
+    var segs = document.querySelectorAll('.seg button');
+    for (var i = 0; i < segs.length; i++) segs[i].setAttribute('aria-pressed', String(segs[i].dataset.mode === st.mode));
+    $('log').innerHTML = st.log.length ? st.log.map(function (e) {
+      return '<div class="entry"><span class="pill ' + e.kind + '">' + esc(e.pill) + '</span><div><p>' + esc(e.text) + '</p>' +
+        (e.msg ? '<pre>' + esc(e.msg) + '</pre>' : '') + '</div></div>';
+    }).join('') : '<div class="entry"><span class="pill info">start</span><div><p>Press “Log in as alice” to begin.</p></div></div>';
+  }
+
+  $('b-login').addEventListener('click', function () { login(); render(); });
+  $('b-get').addEventListener('click', function () { request('browser'); render(); });
+  $('b-logout').addEventListener('click', function () { logout(); render(); });
+  $('b-steal').addEventListener('click', function () { steal(); render(); });
+  $('b-use').addEventListener('click', function () { request('attacker'); render(); });
+  $('b-reset').addEventListener('click', function () { st = fresh(st.mode); render(); });
+  var segs = document.querySelectorAll('.seg button');
+  for (var i = 0; i < segs.length; i++) segs[i].addEventListener('click', function (e) {
+    st = fresh(e.currentTarget.dataset.mode);
+    add('info', 'layout', e.currentTarget.textContent + '. All sessions cleared.', '');
+    render();
+  });
+
+  // Open in a realistic working state: alice logged in and has loaded a page.
+  login(); request('browser');
+  render();
+})();
+</script>
+</body>
+</html>
