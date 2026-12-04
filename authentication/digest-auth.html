@@ -122,6 +122,7 @@ input { font: 500 1rem var(--mono); padding: 9px 10px; border-radius: 8px; width
 <body>
 <main>
   <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Authentication</a>
     <h1>Digest Authentication</h1>
     <p class="lede">The fix for Basic: the server sends a fresh random <span class="cred mono">nonce</span>, and the browser proves it knows the password by sending back a <span class="hash mono">hash</span> of the password mixed with that nonce. The password itself never crosses the wire. It is the same challenge-response idea NTLM uses.</p>
   </header>
