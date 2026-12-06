@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terraform Basics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a terminal next to an AWS account. Edit the code, watch the plan
+   change, then apply it and see the "real" resources change. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --sid: #1d5fbf; --sid-bg: #e3edfc;
+  --hash: #5b3fb0; --hash-bg: #ece7fb;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47; --hash: #b9a4ff; --hash-bg: #2a2147;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47; --hash: #b9a4ff; --hash-bg: #2a2147;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+p code, li code, td code { font-size: .86em; background: var(--paper); border: 1px solid var(--line); padding: 0 .25em; border-radius: 3px; overflow-wrap: anywhere; }
+section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.note { font-size: .88rem; color: var(--muted); }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.two .panel { display: flex; flex-direction: column; gap: 8px; }
+.two ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+.clicks h3 { color: var(--danger); }
+.coded h3 { color: var(--safe); }
+
+.diagram { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 520px; height: auto; }
+.node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: fill .2s, stroke .2s; }
+.node.on { fill: var(--sid-bg); stroke: var(--sid); }
+.node-title { font: 600 15px var(--display); fill: var(--ink); }
+.node-sub { font: 400 11px var(--mono); fill: var(--muted); }
+.wire { stroke: var(--line); stroke-width: 2; transition: stroke .2s; }
+.wire.on { stroke: var(--sid); stroke-width: 3; }
+.lbl { font: 500 11px var(--mono); fill: var(--sid); }
+
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps button { font: 500 .85rem var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.steps button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.step-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 14px; align-items: start; }
+pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line);
+  font-size: .76rem; line-height: 1.5; overflow-x: auto; white-space: pre; color: var(--ink); }
+pre.tall { max-height: 34em; overflow: auto; }
+.nav, .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn, .nav button { font: 600 .9rem var(--body); padding: 9px 16px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn.ghost, .nav button.ghost { background: transparent; color: var(--ink); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.small { font-size: .8rem; padding: 6px 10px; }
+.btn:disabled, .nav button:disabled { opacity: .35; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); flex-wrap: wrap; }
+.seg button { font: 500 .82rem var(--mono); padding: 7px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+/* HCL anatomy */
+.hcl span.on { background: var(--sid-bg); color: var(--sid); border-radius: 3px; }
+.anatomy { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.anatomy .explain { display: flex; flex-direction: column; gap: 10px; }
+
+/* plan colours */
+.add { color: var(--safe); } .chg { color: var(--cred); } .del { color: var(--danger); } .rep { color: var(--hash); }
+.dim { color: var(--muted); } .hd { font-weight: 600; } .err { color: var(--danger); } .sum { font-weight: 600; }
+.legend { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: .8rem; }
+td.sym { font: 600 1rem var(--mono); white-space: nowrap; }
+
+/* lab */
+.lab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fields .wide { grid-column: 1 / -1; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; color: var(--muted); min-width: 0; }
+label.check { flex-direction: row; align-items: center; gap: 8px; font-size: .85rem; color: var(--ink); }
+input[type="text"], select { font: 500 .9rem var(--mono); padding: 8px 10px; border-radius: 8px; width: 100%; min-width: 0;
+  border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--sid); }
+input[aria-invalid="true"] { border-color: var(--danger); }
+.fielderr { color: var(--danger); font-size: .78rem; }
+.stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.status { font: 600 .85rem var(--mono); padding: 6px 10px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line); }
+.status.add { color: var(--safe); background: var(--safe-bg); border-color: transparent; }
+.status.bad { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
+.status.ok { color: var(--muted); }
+.cloud { border: 1.5px dashed var(--line); border-radius: 10px; padding: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cloud .tag { grid-column: 1 / -1; font: 500 .75rem var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.res { border: 1.5px solid var(--ink); border-radius: 10px; padding: 10px 12px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.res.gone { border-style: dashed; border-color: var(--line); color: var(--muted); }
+.res dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font: 500 .76rem var(--mono); }
+.res dt { color: var(--muted); }
+.res dd { margin: 0; overflow-wrap: anywhere; }
+
+.try { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--sid); background: var(--sid-bg); }
+.next i { font-style: normal; color: var(--muted); }
+@media (max-width: 720px) {
+  h1 { font-size: 1.7rem; }
+  .two, .step-body, .anatomy, .lab, .facts { grid-template-columns: 1fr; }
+}
+@media (max-width: 460px) { .fields, .cloud { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .node, .wire { transition: none; } }
+</style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
+</head>
+<body>
+<main>
+  <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Infrastructure as Code</a>
+    <h1>Terraform Basics</h1>
+    <p class="lede">Infrastructure as Code means you describe your AWS resources in text files and let a tool build them. With Terraform you write what you want, run <code>terraform plan</code> to see exactly what would change, and run <code>terraform apply</code> to make it so.</p>
+  </header>
+
+  <section aria-labelledby="h-why">
+    <h2 id="h-why">Why code instead of clicks</h2>
+    <div class="two">
+      <div class="panel clicks">
+        <h3>Clicking in the console</h3>
+        <ul>
+          <li>Dev and prod drift apart, because nobody clicks the same way twice.</li>
+          <li>Nobody reviews a click before it happens.</li>
+          <li>Six months later, nobody knows who changed what, or why.</li>
+        </ul>
+      </div>
+      <div class="panel coded">
+        <h3>Infrastructure as Code</h3>
+        <ul>
+          <li><strong>Repeatable:</strong> the same files build the same thing in every account.</li>
+          <li><strong>Reviewable:</strong> a change is a pull request, and the plan shows its effect before anything happens.</li>
+          <li><strong>Versioned:</strong> Git history says who changed what and when, and you can revert.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-blocks">
+    <h2 id="h-blocks">The building blocks</h2>
+    <p class="note">Terraform code is written in HCL and lives in <code>.tf</code> files. Everything is a block. Pick one to see what it does.</p>
+    <div class="seg" role="group" aria-label="Block type" id="blk-seg">
+      <button type="button" data-b="terraform" aria-pressed="true">terraform</button>
+      <button type="button" data-b="provider" aria-pressed="false">provider</button>
+      <button type="button" data-b="resource" aria-pressed="false">resource</button>
+      <button type="button" data-b="data" aria-pressed="false">data</button>
+      <button type="button" data-b="ref" aria-pressed="false">references</button>
+    </div>
+    <div class="anatomy">
+<pre class="hcl" id="hcl" aria-label="Example main.tf"><span data-b="terraform">terraform {
+  required_version = "&gt;= 1.11"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~&gt; 6.0"
+    }
+  }
+}</span>
+
+<span data-b="provider">provider "aws" {
+  region = "us-east-1"
+}</span>
+
+<span data-b="data">data "aws_ami" "al2023" {
+  most_recent = true
+  owners      = ["amazon"]
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.*-x86_64"]
+  }
+}</span>
+
+<span data-b="resource">resource "aws_s3_bucket" "reports" {
+  bucket = "example-reports-dev"
+}
+
+resource "aws_s3_bucket_versioning" "reports" {
+  bucket = <span data-b="ref">aws_s3_bucket.reports.id</span>
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_instance" "web" {
+  ami           = <span data-b="ref">data.aws_ami.al2023.id</span>
+  instance_type = "t3.micro"
+}</span></pre>
+      <div class="panel explain">
+        <h3 id="blk-title"></h3>
+        <p id="blk-text" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-flow">
+    <h2 id="h-flow">The workflow: init, plan, apply, destroy</h2>
+    <div class="panel diagram">
+      <svg viewBox="0 0 720 250" role="img" aria-labelledby="svg-t">
+        <title id="svg-t">Your code, the terraform CLI with its state file and provider plugins, and the AWS account it calls</title>
+        <line class="wire" id="w-reg" x1="360" y1="96" x2="360" y2="62"/>
+        <line class="wire" id="w-cfg" x1="190" y1="128" x2="275" y2="128"/>
+        <line class="wire" id="w-aws" x1="445" y1="128" x2="530" y2="128"/>
+        <line class="wire" id="w-state" x1="360" y1="162" x2="360" y2="192"/>
+        <rect class="node" id="n-reg" x="265" y="12" width="190" height="50" rx="10"/>
+        <text class="node-title" x="360" y="34" text-anchor="middle">registry.terraform.io</text>
+        <text class="node-sub" x="360" y="51" text-anchor="middle">provider plugins</text>
+        <rect class="node" id="n-cfg" x="20" y="96" width="170" height="66" rx="10"/>
+        <text class="node-title" x="105" y="124" text-anchor="middle">Your code</text>
+        <text class="node-sub" x="105" y="143" text-anchor="middle">*.tf files in Git</text>
+        <rect class="node" id="n-tf" x="275" y="96" width="170" height="66" rx="10"/>
+        <text class="node-title" x="360" y="124" text-anchor="middle">terraform</text>
+        <text class="node-sub" x="360" y="143" text-anchor="middle">CLI + aws provider</text>
+        <rect class="node" id="n-aws" x="530" y="96" width="170" height="66" rx="10"/>
+        <text class="node-title" x="615" y="124" text-anchor="middle">AWS</text>
+        <text class="node-sub" x="615" y="143" text-anchor="middle">account 111122223333</text>
+        <rect class="node" id="n-state" x="280" y="192" width="160" height="44" rx="8"/>
+        <text class="node-title" x="360" y="212" text-anchor="middle" style="font-size:13px">terraform.tfstate</text>
+        <text class="node-sub" x="360" y="228" text-anchor="middle">what it built</text>
+        <text class="lbl" id="l-cfg" x="232" y="118" text-anchor="middle"></text>
+        <text class="lbl" id="l-aws" x="487" y="118" text-anchor="middle"></text>
+        <text class="lbl" id="l-reg" x="372" y="84"></text>
+      </svg>
+    </div>
+    <div class="steps" id="steps" role="group" aria-label="Steps"></div>
+    <div class="panel step-body">
+      <p id="step-text" aria-live="polite"></p>
+      <pre id="step-msg" class="tall" aria-label="Terminal for this step"></pre>
+    </div>
+    <div class="nav">
+      <button type="button" class="ghost" id="prev">Back</button>
+      <button type="button" id="next">Next step</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-read">
+    <h2 id="h-read">Reading a plan</h2>
+    <div class="panel legend">
+      <table>
+        <tr><th>Symbol</th><th>Plan says</th><th>Meaning</th><th>Typical cause</th></tr>
+        <tr><td class="sym add">+</td><td><code>will be created</code></td><td>New object.</td><td>A new resource block.</td></tr>
+        <tr><td class="sym chg">~</td><td><code>will be updated in-place</code></td><td>The same object is changed through the API.</td><td>A tag, or an EC2 <code>instance_type</code>.</td></tr>
+        <tr><td class="sym rep">-/+</td><td><code>must be replaced</code></td><td>The old object is destroyed, then a new one is created. Its data goes with it.</td><td>An attribute the API can't change, marked <code># forces replacement</code>, like a bucket name or an AMI.</td></tr>
+        <tr><td class="sym del">-</td><td><code>will be destroyed</code></td><td>The object is deleted.</td><td>The resource block was removed.</td></tr>
+      </table>
+    </div>
+    <p class="note">The last line sums it up, for example <code>Plan: 1 to add, 0 to change, 0 to destroy.</code> A replacement counts twice: once in "add" and once in "destroy". Values Terraform can only learn from AWS, like an ARN or an instance ID, show as <code>(known after apply)</code>.</p>
+  </section>
+
+  <section aria-labelledby="h-lab">
+    <h2 id="h-lab">The lab</h2>
+    <p class="note">Edit the code. The plan below it re-runs on every change against the simulated account below. Nothing changes in the account until you apply.</p>
+    <div class="lab">
+      <div class="stack">
+        <div class="panel fields">
+          <label class="wide" for="f-bucket">aws_s3_bucket.reports · bucket
+            <input type="text" id="f-bucket" value="example-reports-dev" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="f-bucket-err">
+            <span class="fielderr" id="f-bucket-err"></span>
+          </label>
+          <label for="f-env">tags.Environment
+            <select id="f-env"><option>dev</option><option>prod</option></select>
+          </label>
+          <label for="f-type">aws_instance.web · instance_type
+            <select id="f-type"><option>t3.micro</option><option>t3.small</option><option>t3.medium</option></select>
+          </label>
+          <label class="wide" for="f-ami">aws_instance.web · ami
+            <select id="f-ami">
+              <option value="ami-0123456789abcdef0">ami-0123456789abcdef0 (October)</option>
+              <option value="ami-0fedcba9876543210">ami-0fedcba9876543210 (November)</option>
+            </select>
+          </label>
+          <label class="check wide" for="f-ver"><input type="checkbox" id="f-ver" checked> <span>Keep the <code>aws_s3_bucket_versioning</code> block</span></label>
+        </div>
+      </div>
+      <pre id="code" aria-label="Your main.tf"></pre>
+    </div>
+    <div class="stack">
+      <div class="status" id="plan-sum" aria-live="polite"></div>
+      <pre id="plan-out" class="tall" aria-label="terraform plan output"></pre>
+      <p class="note">Long lists of computed attributes are shortened here. Real output lists every attribute.</p>
+    </div>
+    <div class="panel stack">
+      <div class="row">
+        <button type="button" class="btn" id="b-apply">terraform apply</button>
+        <button type="button" class="btn ghost" id="b-destroy">terraform destroy</button>
+        <button type="button" class="btn ghost" id="b-reset">Reset lab</button>
+      </div>
+      <div class="cloud" id="cloud">
+        <span class="tag">AWS account 111122223333 · us-east-1 (simulated)</span>
+        <div class="res" id="r-bucket"></div>
+        <div class="res" id="r-inst"></div>
+      </div>
+      <div class="status" id="apply-sum" aria-live="polite"></div>
+      <pre id="apply-out" class="tall" aria-label="Last apply output"></pre>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-try">
+    <h2 id="h-try">Try this</h2>
+    <div class="panel">
+      <ol class="try">
+        <li>Apply. Three objects are created. The bucket is created before its versioning, because the versioning block references the bucket.</li>
+        <li>Change <code>tags.Environment</code> or <code>instance_type</code>. The plan shows <code>~</code>: the same objects are updated in place.</li>
+        <li>Change the AMI. The instance <code>must be replaced</code>: <code>-/+</code>, and the plan counts 1 to add and 1 to destroy.</li>
+        <li>Untick the versioning block. Removing code means <code>-</code> destroy.</li>
+        <li>The failure: apply, click "App uploads 3 files", then rename the bucket and apply. The replacement plan looks fine, but S3 refuses to delete a bucket that isn't empty. The apply stops halfway: the versioning was already deleted. Empty the bucket and apply again.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>Plan, read, then apply</h3><p>The plan is the review. Look hardest for <code>-/+</code> and <code>-</code>: a replaced bucket or database is a new, empty one.</p></div>
+      <div class="panel"><h3>The code is the source of truth</h3><p>Change the code, not the console. Terraform makes the account match the files, and Git shows who changed what.</p></div>
+      <div class="panel"><h3>References set the order</h3><p>Writing <code>aws_s3_bucket.reports.id</code> makes a dependency. Terraform creates in that order and destroys in reverse.</p></div>
+    </div>
+    <div class="next" aria-label="Where this page sits in the series">
+      <span class="here">Terraform basics</span><i>→</i><span>State</span><i>→</i><span>Variables, outputs and modules</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+  /* ---------- Building blocks ---------- */
+  var BLOCKS = {
+    terraform: ['terraform', 'Settings for Terraform itself. required_providers says which plugins this code needs and pins their versions (hashicorp/aws, any 6.x). required_version pins the Terraform CLI.'],
+    provider: ['provider "aws"', 'Configures the plugin. The AWS provider turns resource blocks into AWS API calls in this region. Credentials are not in the code: it finds them in your environment, the same way the AWS CLI does (for example an SSO profile).'],
+    resource: ['resource', 'Something Terraform creates and owns. It has two labels: the type from the provider (aws_s3_bucket) and your name for it (reports). Together they make the address aws_s3_bucket.reports. Since AWS provider v4, bucket settings like versioning are separate resources.'],
+    data: ['data', 'A data source only reads. This one looks up the newest Amazon Linux 2023 AMI, so the code doesn\'t hard-code an ID. Terraform never creates or deletes anything for a data block.'],
+    ref: ['references', 'type.name.attribute points at another block. Because the versioning resource uses aws_s3_bucket.reports.id, Terraform knows it depends on the bucket: it creates the bucket first and destroys it last. You rarely need depends_on.']
+  };
+  function showBlock(b) {
+    var segs = document.querySelectorAll('#blk-seg button');
+    for (var i = 0; i < segs.length; i++) segs[i].setAttribute('aria-pressed', String(segs[i].dataset.b === b));
+    var spans = document.querySelectorAll('#hcl span');
+    for (var j = 0; j < spans.length; j++) spans[j].classList.toggle('on', spans[j].dataset.b === b);
+    $('blk-title').textContent = BLOCKS[b][0];
+    $('blk-text').textContent = BLOCKS[b][1];
+  }
+  var bsegs = document.querySelectorAll('#blk-seg button');
+  for (var bi = 0; bi < bsegs.length; bi++) bsegs[bi].addEventListener('click', function (e) { showBlock(e.currentTarget.dataset.b); });
+
+  /* ---------- Plan renderer (Terraform 1.x layout) ---------- */
+  var K = '(known after apply)';
+  function q(v) { return typeof v === 'string' ? '"' + v + '"' : String(v); }
+  function ch(a, b) { return a + ' -> ' + b; }
+  function sp(n) { return new Array(n + 1).join(' '); }
+  function pad(s, n) { return s + sp(Math.max(0, n - s.length)); }
+  function A(s, k, v) { return { s: s, k: k, v: v }; }
+  function E(s, k, v) { return { s: s, k: k, v: v }; }
+  function M(s, k, entries, end) { return { s: s, k: k, map: entries, end: end || '' }; }
+  function B(s, k, rows) { return { s: s, k: k, rows: rows }; }
+  function C(c) { return { c: c }; }
+  function rowsOut(rows, base, out) {
+    var w = 0;
+    rows.forEach(function (r) { if (!r.c && !r.rows) w = Math.max(w, r.k.length); });
+    rows.forEach(function (r) {
+      if (r.c) out.push(sp(base + 2) + r.c);
+      else if (r.rows) { out.push(sp(base) + r.s + ' ' + r.k + ' {'); rowsOut(r.rows, base + 4, out); out.push(sp(base + 2) + '}'); }
+      else if (r.map) {
+        var mw = 0;
+        r.map.forEach(function (m) { if (!m.c) mw = Math.max(mw, m.k.length + 2); });
+        out.push(sp(base) + r.s + ' ' + pad(r.k, w) + ' = {');
+        r.map.forEach(function (m) { out.push(m.c ? sp(base + 6) + m.c : sp(base + 4) + m.s + ' ' + pad('"' + m.k + '"', mw) + ' = ' + m.v); });
+        out.push(sp(base + 2) + '}' + r.end);
+      } else out.push(sp(base) + r.s + ' ' + pad(r.k, w) + ' = ' + r.v);
+    });
+  }
+  var PHRASE = { create: 'will be created', update: 'will be updated in-place', replace: 'must be replaced', 'delete': 'will be destroyed' };
+  var SIGN = { create: '  + ', update: '  ~ ', replace: '-/+ ', 'delete': '  - ' };
+  function resText(a) {
+    var out = ['  # ' + a.type + '.' + a.name + ' ' + PHRASE[a.act]];
+    if (a.why) out.push('  # ' + a.why);
+    out.push(SIGN[a.act] + 'resource "' + a.type + '" "' + a.name + '" {');
+    rowsOut(a.rows, 6, out);
+    out.push('    }');
+    return out.join('\n');
+  }
+  function counts(acts) {
+    var n = { add: 0, chg: 0, del: 0 };
+    acts.forEach(function (a) {
+      if (a.act === 'create' || a.act === 'replace') n.add++;
+      if (a.act === 'delete' || a.act === 'replace') n.del++;
+      if (a.act === 'update') n.chg++;
+    });
+    return n;
+  }
+  function summary(acts) { var n = counts(acts); return 'Plan: ' + n.add + ' to add, ' + n.chg + ' to change, ' + n.del + ' to destroy.'; }
+  var NOCHANGES = 'No changes. Your infrastructure matches the configuration.\n\nTerraform has compared your real infrastructure against your configuration\nand found no differences, so no changes are needed.';
+  var LEGEND = [['create', '  + create'], ['update', '  ~ update in-place'], ['delete', '  - destroy'], ['replace', '-/+ destroy and then create replacement']];
+  function planBody(acts) {
+    var out = 'Terraform used the selected providers to generate the following execution\nplan. Resource actions are indicated with the following symbols:\n';
+    LEGEND.forEach(function (l) { if (acts.some(function (a) { return a.act === l[0]; })) out += l[1] + '\n'; });
+    return out + '\nTerraform will perform the following actions:\n\n' + acts.map(resText).join('\n\n') + '\n\n' + summary(acts);
+  }
+  function colorize(text) {
+    return text.split('\n').map(function (l) {
+      var t = l.replace(/^\s+/, ''), c = '';
+      if (/^-\/\+ /.test(t)) c = 'rep';
+      else if (/^\+ /.test(t)) c = 'add';
+      else if (/^~ /.test(t)) c = 'chg';
+      else if (/^- /.test(t)) c = 'del';
+      else if (/^[│╷╵]/.test(t)) c = 'err';
+      else if (/^# \S+ (will|must|has)/.test(t)) c = 'hd';
+      else if (/^# /.test(t) || /^\$ /.test(t)) c = 'dim';
+      else if (/^(Plan:|Apply complete|Destroy complete|No changes)/.test(t)) c = 'sum';
+      return c ? '<span class="' + c + '">' + esc(l) + '</span>' : esc(l);
+    }).join('\n');
+  }
+
+  /* ---------- The simulated config and account ---------- */
+  var AMIS = ['ami-0123456789abcdef0', 'ami-0fedcba9876543210'];
+  function defaults() { return { bucket: 'example-reports-dev', env: 'dev', type: 't3.micro', ami: AMIS[0], versioning: true }; }
+  function emptyAccount() { return { bucket: null, ver: null, inst: null }; }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function hex(n) { var s = ''; for (var i = 0; i < n; i++) s += '0123456789abcdef'[Math.floor(Math.random() * 16)]; return s; }
+  function validBucket(n) { return /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(n) && n.indexOf('..') < 0; }
+  var BID = 'aws_s3_bucket.reports', VID = 'aws_s3_bucket_versioning.reports', IID = 'aws_instance.web';
+
+  function bucketRows(act, b, c) {
+    var envEntry = function (s) {
+      if (s === '+') return [E('+', 'Environment', q(c.env))];
+      if (s === '-') return [E('-', 'Environment', ch(q(b.env), 'null'))];
+      if (b.env !== c.env) return [E('~', 'Environment', ch(q(b.env), q(c.env)))];
+      return [E(' ', 'Environment', q(c.env))];
+    };
+    if (act === 'create') return [A('+', 'arn', K), A('+', 'bucket', q(c.bucket)), A('+', 'bucket_domain_name', K),
+      A('+', 'force_destroy', 'false'), A('+', 'id', K), M('+', 'tags', envEntry('+')), M('+', 'tags_all', envEntry('+'))];
+    if (act === 'update') return [A(' ', 'id', q(b.name)), M('~', 'tags', envEntry('~')), M('~', 'tags_all', envEntry('~')),
+      C('# (10 unchanged attributes hidden)')];
+    var envS = b.env !== c.env ? '~' : ' ';
+    if (act === 'replace') return [A('~', 'arn', ch(q('arn:aws:s3:::' + b.name), K)),
+      A('~', 'bucket', ch(q(b.name), q(c.bucket)) + ' # forces replacement'),
+      A('~', 'bucket_domain_name', ch(q(b.name + '.s3.amazonaws.com'), K)), A('~', 'id', ch(q(b.name), K)),
+      M(envS, 'tags', envEntry(envS)), M(envS, 'tags_all', envEntry(envS)), C('# (8 unchanged attributes hidden)')];
+    return [A('-', 'arn', ch(q('arn:aws:s3:::' + b.name), 'null')), A('-', 'bucket', ch(q(b.name), 'null')),
+      A('-', 'force_destroy', 'false -> null'), A('-', 'id', ch(q(b.name), 'null')),
+      M('-', 'tags', envEntry('-'), ' -> null'), M('-', 'tags_all', envEntry('-'), ' -> null')];
+  }
+  function instRows(act, i, c) {
+    var name = function (s) { return [E(s, 'Name', s === '-' ? ch(q('web'), 'null') : q('web'))]; };
+    if (act === 'create') return [A('+', 'ami', q(c.ami)), A('+', 'arn', K), A('+', 'id', K), A('+', 'instance_state', K),
+      A('+', 'instance_type', q(c.type)), A('+', 'private_ip', K), A('+', 'public_ip', K), M('+', 'tags', name('+')), M('+', 'tags_all', name('+'))];
+    if (act === 'update') return [A(' ', 'id', q(i.id)), A('~', 'instance_type', ch(q(i.type), q(c.type))), M(' ', 'tags', name(' ')),
+      C('# (28 unchanged attributes hidden)'), C('# (8 unchanged blocks hidden)')];
+    var arn = 'arn:aws:ec2:us-east-1:111122223333:instance/' + i.id;
+    if (act === 'replace') {
+      var rows = [A('~', 'ami', ch(q(i.ami), q(c.ami)) + ' # forces replacement'), A('~', 'arn', ch(q(arn), K)), A('~', 'id', ch(q(i.id), K)),
+        A('~', 'instance_state', ch(q('running'), K))];
+      if (i.type !== c.type) rows.push(A('~', 'instance_type', ch(q(i.type), q(c.type))));
+      return rows.concat([A('~', 'private_ip', ch(q(i.ip), K)), A('~', 'public_ip', ch(q(i.pub), K)), M(' ', 'tags', name(' ')),
+        C('# (24 unchanged attributes hidden)')]);
+    }
+    return [A('-', 'ami', ch(q(i.ami), 'null')), A('-', 'arn', ch(q(arn), 'null')), A('-', 'id', ch(q(i.id), 'null')),
+      A('-', 'instance_type', ch(q(i.type), 'null')), M('-', 'tags', name('-'), ' -> null')];
+  }
+  function verRows(act, v, bAct, c) {
+    if (act === 'create') return [A('+', 'bucket', bAct === 'create' || bAct === 'replace' ? K : q(c.bucket)), A('+', 'id', K),
+      B('+', 'versioning_configuration', [A('+', 'mfa_delete', K), A('+', 'status', q('Enabled'))])];
+    if (act === 'replace') return [A('~', 'bucket', ch(q(v.bucket), K) + ' # forces replacement'), A('~', 'id', ch(q(v.bucket), K)),
+      C('# (1 unchanged block hidden)')];
+    return [A('-', 'bucket', ch(q(v.bucket), 'null')), A('-', 'id', ch(q(v.bucket), 'null')),
+      B('-', 'versioning_configuration', [A('-', 'status', ch(q('Enabled'), 'null'))])];
+  }
+  function act(a, type, name, rows, why) { return { act: a, type: type, name: name, rows: rows, why: why }; }
+
+  // Config vs account, in address order (that's how Terraform prints them).
+  function plan(c, r) {
+    var acts = [], b = r.bucket, v = r.ver, i = r.inst, bAct = null;
+    if (!i) acts.push(act('create', 'aws_instance', 'web', instRows('create', null, c)));
+    else if (i.ami !== c.ami) acts.push(act('replace', 'aws_instance', 'web', instRows('replace', i, c)));
+    else if (i.type !== c.type) acts.push(act('update', 'aws_instance', 'web', instRows('update', i, c)));
+    if (!b) bAct = 'create'; else if (b.name !== c.bucket) bAct = 'replace'; else if (b.env !== c.env) bAct = 'update';
+    if (bAct) acts.push(act(bAct, 'aws_s3_bucket', 'reports', bucketRows(bAct, b, c)));
+    if (c.versioning && !v) acts.push(act('create', 'aws_s3_bucket_versioning', 'reports', verRows('create', null, bAct, c)));
+    else if (!c.versioning && v) acts.push(act('delete', 'aws_s3_bucket_versioning', 'reports', verRows('delete', v),
+      '(because ' + VID + ' is not in configuration)'));
+    else if (v && bAct === 'replace') acts.push(act('replace', 'aws_s3_bucket_versioning', 'reports', verRows('replace', v)));
+    return acts;
+  }
+  function destroyPlan(r) {
+    var acts = [];
+    if (r.inst) acts.push(act('delete', 'aws_instance', 'web', instRows('delete', r.inst)));
+    if (r.bucket) acts.push(act('delete', 'aws_s3_bucket', 'reports', bucketRows('delete', r.bucket, {})));
+    if (r.ver) acts.push(act('delete', 'aws_s3_bucket_versioning', 'reports', verRows('delete', r.ver)));
+    return acts;
+  }
+  function refreshLines(r) {
+    var out = [];
+    if (r.inst) out.push(IID + ': Refreshing state... [id=' + r.inst.id + ']');
+    if (r.bucket) out.push(BID + ': Refreshing state... [id=' + r.bucket.name + ']');
+    if (r.ver) out.push(VID + ': Refreshing state... [id=' + r.ver.bucket + ']');
+    return out;
+  }
+  function planText(c, r) {
+    var acts = plan(c, r), ref = refreshLines(r), head = ref.length ? ref.join('\n') + '\n\n' : '';
+    if (!acts.length) return head + NOCHANGES;
+    return head + planBody(acts) + '\n\n' + new Array(78).join('─') +
+      '\n\nNote: You didn\'t use the -out option to save this plan, so Terraform can\'t\nguarantee to take exactly these actions if you run "terraform apply" now.';
+  }
+
+  // Run the plan against the account. Destroys go first, dependents before what they
+  // depend on; then creates and updates, dependencies first. A failure skips only the
+  // things that depend on it, like real Terraform.
+  function run(c, r0, destroyAll) {
+    var r = clone(r0), acts = destroyAll ? destroyPlan(r) : plan(c, r), out = [], errs = [], n = { add: 0, chg: 0, del: 0 };
+    var get = function (t) { return acts.filter(function (a) { return a.type === t; })[0]; };
+    var ia = get('aws_instance'), ba = get('aws_s3_bucket'), va = get('aws_s3_bucket_versioning'), bucketFailed = false;
+    var gone = function (a) { return a && (a.act === 'delete' || a.act === 'replace'); };
+    var made = function (a) { return a && (a.act === 'create' || a.act === 'replace'); };
+    var head = refreshLines(r0);
+    if (!acts.length) {
+      return { r: r, ok: true, sum: destroyAll ? 'Destroy complete! Resources: 0 destroyed.' : 'Apply complete! Resources: 0 added, 0 changed, 0 destroyed.',
+        text: (head.length ? head.join('\n') + '\n\n' : '') + (destroyAll
+          ? 'No changes. No objects need to be destroyed.\n\nEither you have not created any objects yet or the existing objects were\nalready deleted outside of Terraform.\n\nDestroy complete! Resources: 0 destroyed.'
+          : NOCHANGES + '\n\nApply complete! Resources: 0 added, 0 changed, 0 destroyed.') };
+    }
+    if (gone(va)) { out.push(VID + ': Destroying... [id=' + r.ver.bucket + ']', VID + ': Destruction complete after 1s');
+      r.ver = null; if (r.bucket) r.bucket.versioning = 'Suspended'; n.del++; }
+    if (gone(ia)) { out.push(IID + ': Destroying... [id=' + r.inst.id + ']', IID + ': Still destroying... [id=' + r.inst.id + ', 10s elapsed]',
+      IID + ': Destruction complete after 41s'); r.inst = null; n.del++; }
+    if (gone(ba)) {
+      out.push(BID + ': Destroying... [id=' + r.bucket.name + ']');
+      if (r.bucket.objects > 0) {
+        bucketFailed = true;
+        errs.push('╷\n│ Error: deleting S3 Bucket (' + r.bucket.name + '): operation error S3: DeleteBucket, https response error StatusCode: 409, RequestID: EXAMPLE7Q2W3E4R5T, HostID: EXAMPLEhostid=, api error BucketNotEmpty: The bucket you tried to delete is not empty\n│\n│\n╵');
+      } else { out.push(BID + ': Destruction complete after 1s'); r.bucket = null; n.del++; }
+    }
+    if (made(ba) && !bucketFailed) { out.push(BID + ': Creating...', BID + ': Creation complete after 2s [id=' + c.bucket + ']');
+      r.bucket = { name: c.bucket, env: c.env, objects: 0, versioning: 'Off' }; n.add++; }
+    if (ba && ba.act === 'update') { out.push(BID + ': Modifying... [id=' + r.bucket.name + ']', BID + ': Modifications complete after 1s [id=' + r.bucket.name + ']');
+      r.bucket.env = c.env; n.chg++; }
+    if (made(va) && !bucketFailed) { out.push(VID + ': Creating...', VID + ': Creation complete after 2s [id=' + r.bucket.name + ']');
+      r.ver = { bucket: r.bucket.name }; r.bucket.versioning = 'Enabled'; n.add++; }
+    if (made(ia)) {
+      var id = 'i-0' + hex(16);
+      out.push(IID + ': Creating...', IID + ': Still creating... [10s elapsed]', IID + ': Creation complete after 13s [id=' + id + ']');
+      r.inst = { id: id, type: c.type, ami: c.ami, ip: '10.0.1.' + (10 + Math.floor(Math.random() * 200)), pub: '203.0.113.' + (10 + Math.floor(Math.random() * 200)) }; n.add++;
+    }
+    if (ia && ia.act === 'update') { out.push(IID + ': Modifying... [id=' + r.inst.id + ']', IID + ': Still modifying... [id=' + r.inst.id + ', 10s elapsed]',
+      IID + ': Modifications complete after 32s [id=' + r.inst.id + ']'); r.inst.type = c.type; n.chg++; }
+
+    var sum = errs.length ? 'Apply stopped with an error. Some changes were made, some were not.'
+      : destroyAll ? 'Destroy complete! Resources: ' + n.del + ' destroyed.'
+      : 'Apply complete! Resources: ' + n.add + ' added, ' + n.chg + ' changed, ' + n.del + ' destroyed.';
+    var prompt = destroyAll
+      ? 'Do you really want to destroy all resources?\n  Terraform will destroy all your managed infrastructure, as shown above.\n  There is no undo. Only \'yes\' will be accepted to confirm.'
+      : 'Do you want to perform these actions?\n  Terraform will perform the actions described above.\n  Only \'yes\' will be accepted to approve.';
+    var text = (head.length ? head.join('\n') + '\n\n' : '') + planBody(acts).replace(/\n\nTerraform will perform[\s\S]*\n\n(Plan:)/, '\n\n# (the same plan terraform plan printed)\n\n$1') +
+      '\n\n' + prompt + '\n\n  Enter a value: yes\n\n' + out.join('\n') + '\n\n' + (errs.length ? errs.join('\n') : sum);
+    return { r: r, ok: !errs.length, sum: sum, text: text };
+  }
+
+  function hclFor(c) {
+    return '# terraform and provider blocks as above\n\n' +
+      'resource "aws_s3_bucket" "reports" {\n  bucket = ' + q(c.bucket) + '\n  tags = {\n    Environment = ' + q(c.env) + '\n  }\n}\n\n' +
+      (c.versioning ? 'resource "aws_s3_bucket_versioning" "reports" {\n  bucket = aws_s3_bucket.reports.id\n  versioning_configuration {\n    status = "Enabled"\n  }\n}\n\n' : '') +
+      'resource "aws_instance" "web" {\n  ami           = ' + q(c.ami) + '\n  instance_type = ' + q(c.type) + '\n  tags = {\n    Name = "web"\n  }\n}';
+  }
+
+  /* ---------- Workflow step-through ---------- */
+  var demo = (function () {
+    var c = defaults(), r0 = emptyAccount(), applied = run(c, r0, false), destroyed = run(c, applied.r, true);
+    return { c: c, r0: r0, applied: applied, after: applied.r, destroyed: destroyed };
+  })();
+  var INIT = '$ terraform init\nInitializing the backend...\nInitializing provider plugins...\n' +
+    '- Finding hashicorp/aws versions matching "~> 6.0"...\n- Installing hashicorp/aws v6.0.0...\n' +
+    '- Installed hashicorp/aws v6.0.0 (signed by HashiCorp)\nTerraform has created a lock file .terraform.lock.hcl to record the provider\n' +
+    'selections it made above. Include this file in your version control repository\nso that Terraform can guarantee to make the same selections by default when\n' +
+    'you run "terraform init" in the future.\n\nTerraform has been successfully initialized!';
+  var steps = [
+    { name: '1. Write', on: ['n-cfg'], lc: '', la: '', lr: '',
+      text: 'You describe what you want in .tf files. Nothing talks to AWS yet. The files live in Git, so a change is reviewed in a pull request like any other code.',
+      msg: function () { return hclFor(demo.c); }, plain: true },
+    { name: '2. init', on: ['n-tf', 'n-reg', 'w-reg'], lc: '', la: '', lr: 'download',
+      text: 'terraform init downloads the provider plugins your code asks for into a .terraform folder and records the exact versions in .terraform.lock.hcl. Run it once per checkout, and again when you add a provider or module.',
+      msg: function () { return INIT; }, plain: true },
+    { name: '3. plan', on: ['n-cfg', 'n-tf', 'n-aws', 'n-state', 'w-cfg', 'w-aws', 'w-state'], lc: 'read', la: 'read only', lr: '',
+      text: 'terraform plan reads your code, reads the state file, and asks AWS what exists right now. Then it prints the difference. It changes nothing, so it is always safe to run.',
+      msg: function () { return '$ terraform plan\n\n' + planText(demo.c, demo.r0); } },
+    { name: '4. apply', on: ['n-tf', 'n-aws', 'n-state', 'w-aws', 'w-state'], lc: '', la: 'create', lr: '',
+      text: 'terraform apply shows the same plan and waits for you to type yes. Then it makes the API calls in dependency order and records each new object in the state file.',
+      msg: function () { return '$ terraform apply\n\n' + demo.applied.text; } },
+    { name: '5. plan again', on: ['n-cfg', 'n-tf', 'n-aws', 'n-state', 'w-cfg', 'w-aws', 'w-state'], lc: 'read', la: 'read only', lr: '',
+      text: 'Run plan again and nothing is left to do. Running the same code twice is safe: Terraform only acts on differences.',
+      msg: function () { return '$ terraform plan\n\n' + planText(demo.c, demo.after); } },
+    { name: '6. destroy', on: ['n-tf', 'n-aws', 'n-state', 'w-aws', 'w-state'], lc: '', la: 'delete', lr: '',
+      text: 'terraform destroy deletes everything this code manages, in reverse dependency order. Useful for a throwaway environment, and dangerous anywhere else.',
+      msg: function () { return '$ terraform destroy\n\n' + demo.destroyed.text; } }
+  ];
+  var stepIx = 0;
+  function renderStep() {
+    var s = steps[stepIx];
+    ['n-cfg', 'n-tf', 'n-aws', 'n-state', 'n-reg', 'w-cfg', 'w-aws', 'w-state', 'w-reg'].forEach(function (id) {
+      $(id).classList.toggle('on', s.on.indexOf(id) >= 0);
+    });
+    $('l-cfg').textContent = s.lc; $('l-aws').textContent = s.la; $('l-reg').textContent = s.lr;
+    $('step-text').textContent = s.text;
+    $('step-msg').innerHTML = s.plain ? esc(s.msg()) : colorize(s.msg());
+    var btns = $('steps').children;
+    for (var i = 0; i < btns.length; i++) {
+      if (i === stepIx) btns[i].setAttribute('aria-current', 'step'); else btns[i].removeAttribute('aria-current');
+    }
+    $('prev').disabled = stepIx === 0;
+    $('next').textContent = stepIx === steps.length - 1 ? 'Start over' : 'Next step';
+  }
+  steps.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.name;
+    b.addEventListener('click', function () { stepIx = i; renderStep(); });
+    $('steps').appendChild(b);
+  });
+  $('next').addEventListener('click', function () { stepIx = (stepIx + 1) % steps.length; renderStep(); });
+  $('prev').addEventListener('click', function () { if (stepIx > 0) { stepIx--; renderStep(); } });
+
+  /* ---------- Lab ---------- */
+  var cfg, acct, last;
+  function resetLab() {
+    cfg = defaults(); acct = emptyAccount(); last = null;
+    $('f-bucket').value = cfg.bucket; $('f-env').value = cfg.env; $('f-type').value = cfg.type;
+    $('f-ami').value = cfg.ami; $('f-ver').checked = cfg.versioning;
+  }
+  function readForm() {
+    cfg = { bucket: $('f-bucket').value.trim(), env: $('f-env').value, type: $('f-type').value, ami: $('f-ami').value, versioning: $('f-ver').checked };
+  }
+  function dl(pairs) {
+    return '<dl>' + pairs.map(function (p) { return '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>'; }).join('') + '</dl>';
+  }
+  function renderLab() {
+    var ok = validBucket(cfg.bucket);
+    $('f-bucket').setAttribute('aria-invalid', String(!ok));
+    $('f-bucket-err').textContent = ok ? '' : 'S3 bucket names are 3–63 characters: lowercase letters, numbers, dots and hyphens.';
+    $('code').textContent = hclFor(cfg);
+    if (ok) {
+      var acts = plan(cfg, acct);
+      $('plan-out').innerHTML = colorize('$ terraform plan\n\n' + planText(cfg, acct));
+      $('plan-sum').textContent = acts.length ? summary(acts) : 'No changes. Your infrastructure matches the configuration.';
+      $('plan-sum').className = 'status ' + (acts.length ? 'add' : 'ok');
+    } else {
+      $('plan-out').textContent = '$ terraform plan\n\n(fix the bucket name first)';
+      $('plan-sum').textContent = 'Invalid bucket name';
+      $('plan-sum').className = 'status bad';
+    }
+    $('b-apply').disabled = !ok;
+    var b = acct.bucket, i = acct.inst;
+    $('r-bucket').className = 'res' + (b ? '' : ' gone');
+    $('r-bucket').innerHTML = '<h3>S3 bucket</h3>' + (b
+      ? dl([['name', b.name], ['tags', 'Environment=' + b.env], ['versioning', b.versioning], ['objects', String(b.objects)]]) +
+        '<div class="row"><button type="button" class="btn ghost small" id="b-upload">App uploads 3 files</button>' +
+        '<button type="button" class="btn ghost small" id="b-empty"' + (b.objects ? '' : ' disabled') + '>Empty bucket</button></div>'
+      : '<p class="note">No bucket yet.</p>');
+    $('r-inst').className = 'res' + (i ? '' : ' gone');
+    $('r-inst').innerHTML = '<h3>EC2 instance</h3>' + (i
+      ? dl([['id', i.id], ['type', i.type], ['ami', i.ami], ['state', 'running']])
+      : '<p class="note">No instance yet.</p>');
+    if ($('b-upload')) $('b-upload').addEventListener('click', function () { acct.bucket.objects += 3; renderLab(); });
+    if ($('b-empty')) $('b-empty').addEventListener('click', function () { acct.bucket.objects = 0; renderLab(); });
+    if (last) {
+      $('apply-out').innerHTML = colorize(last.text);
+      $('apply-sum').textContent = last.sum;
+      $('apply-sum').className = 'status ' + (last.ok ? 'add' : 'bad');
+    } else {
+      $('apply-out').textContent = 'Nothing applied yet. The account is empty.';
+      $('apply-sum').textContent = 'Not applied yet';
+      $('apply-sum').className = 'status ok';
+    }
+  }
+  function doRun(destroyAll) {
+    var res = run(cfg, acct, destroyAll);
+    acct = res.r;
+    last = { ok: res.ok, sum: res.sum, text: '$ terraform ' + (destroyAll ? 'destroy' : 'apply') + '\n\n' + res.text };
+    renderLab();
+  }
+  ['f-bucket', 'f-env', 'f-type', 'f-ami', 'f-ver'].forEach(function (id) {
+    $(id).addEventListener('input', function () { readForm(); renderLab(); });
+    $(id).addEventListener('change', function () { readForm(); renderLab(); });
+  });
+  $('b-apply').addEventListener('click', function () { doRun(false); });
+  $('b-destroy').addEventListener('click', function () { doRun(true); });
+  $('b-reset').addEventListener('click', function () { resetLab(); renderLab(); });
+
+  // Expose the engine for the lab test script.
+  window.__tf = { plan: plan, run: run, planText: planText, defaults: defaults, emptyAccount: emptyAccount };
+
+  showBlock('terraform');
+  renderStep();
+  resetLab();
+  renderLab();
+})();
+</script>
+<script type="text/plain" id="learn-prompt">
+I am learning Terraform basics (Infrastructure as Code on AWS). Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules.
+
+Cover exactly these points:
+1. What Infrastructure as Code is and why it beats clicking in the console: it is repeatable (the same files build the same thing in every account), reviewable (a change is a pull request and the plan shows its effect first) and versioned (Git history shows who changed what, and you can revert).
+2. The HCL blocks: the terraform block with required_providers (source hashicorp/aws and a version constraint) and required_version; the provider "aws" block with a region, with credentials coming from the environment rather than the code; resource blocks with a type and a name that form an address like aws_s3_bucket.reports; and data sources, which only read (for example data "aws_ami" looking up the latest Amazon Linux 2023 AMI). Since AWS provider v4, S3 settings like versioning are separate resources such as aws_s3_bucket_versioning.
+3. The core workflow: terraform init (downloads providers into .terraform and writes .terraform.lock.hcl), terraform plan (reads code, state and real AWS, and changes nothing), terraform apply (shows the plan, waits for yes, makes the API calls and records them in state), running plan again shows "No changes", and terraform destroy (deletes everything the code manages).
+4. Reading plan output: + create ("will be created"), ~ update in-place ("will be updated in-place"), -/+ destroy and then create replacement ("must be replaced", caused by an attribute marked "# forces replacement" such as a bucket name or an EC2 ami), and - destroy ("will be destroyed", for example when a resource block is removed). The summary line, such as "Plan: 1 to add, 0 to change, 0 to destroy.", where a replacement counts as one add and one destroy. What "(known after apply)" means.
+5. Which changes are in-place and which force replacement, for example changing tags or an EC2 instance_type is in-place, but changing the bucket name or the AMI replaces the resource, and replacing a bucket or database means a new empty one.
+6. Dependencies from references: writing aws_s3_bucket.reports.id inside another resource makes it depend on the bucket, so Terraform creates the bucket first and destroys it last. depends_on is rarely needed.
+7. Apply is not all-or-nothing: if S3 refuses to delete a non-empty bucket (BucketNotEmpty) during a replacement, the steps already done stay done, the ones that depend on the failure are skipped, and you fix the cause and apply again.
+
+Use real examples (HCL, terraform CLI commands and plan output) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
+</body>
+</html>
