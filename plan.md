@@ -76,6 +76,9 @@ plan.md                     this plan (committed, per the working agreement)
   - The AADSTS50105, SAML federation and AccessDenied wordings were checked against Microsoft and AWS docs.
 - `check_site.py` now skips dot-directories (local agent worktrees under `.claude/`). `browser_test.mjs` launches the browser with extensions disabled (policy-installed extensions hung headless runs), and its prompt-topic check handles short titles like "SAML 2.0".
 - **Verification:** `check_site.py` reports 0 broken links and 0 explainer problems across 13 pages. `browser_test.mjs` passes 158/158 across 10 explainers. Each page also has its own lab test (31–42 checks). Screenshots were checked at 1000px light/dark and 375px.
+
+---
+
 # Addendum: Infrastructure as Code section (2026-12-06)
 
 **Request:** a second top-level section, Infrastructure as Code, with a Terraform primer for coworkers who work in AWS.
