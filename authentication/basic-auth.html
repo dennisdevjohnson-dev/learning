@@ -237,7 +237,7 @@ input {
       <div class="panel"><h3>Only as safe as TLS</h3><p>HTTPS hides the header in transit. The server still receives the real password each time and has to check it.</p></div>
     </div>
     <div class="next" aria-label="What came after Basic authentication">
-      <span class="here">Basic</span><i>→</i><span>Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span>
+      <span class="here">Basic</span><i>→</i><span>Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span><i>→</i><span>SAML</span><i>→</i><span>STS + roles</span><i>→</i><span>SigV4</span><i>→</i><span>IAM policy</span><i>→</i><span>Entra ID → AWS</span>
     </div>
   </section>
 </main>
@@ -362,7 +362,7 @@ input {
 })();
 </script>
 <script type="text/plain" id="learn-prompt">
-I am learning HTTP Basic Authentication. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC.
+I am learning HTTP Basic Authentication. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
 
 Cover exactly these points:
 1. The exchange on the wire: the browser requests a protected page, the server replies 401 with a WWW-Authenticate: Basic header, and the browser retries with an Authorization header.

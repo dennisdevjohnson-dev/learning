@@ -54,3 +54,25 @@ plan.md                     this plan (committed, per the working agreement)
 - `scripts/check_links.py` became `scripts/check_site.py`. It also fails if an explainer lacks its back link, the Learn prompt assets, or prompt text.
 - The browser test is committed as `scripts/browser_test.mjs`. It serves the repo itself or takes `BASE=<url>`, finds the sections and topics from the cards, and checks navigation, every control, and the Learn prompt: placement, modal, exact clipboard copy, resize, padding/gap/drag clicks staying open, and backdrop/×/Esc closing.
 - **Verification:** both scripts pass. The Learn prompt checks were confirmed failing against the live site before the change. The code review's dialog-closing and resize bugs were reproduced by the browser test (12 failures) before being fixed. Screenshots were checked in light, dark and phone widths.
+
+---
+
+# Addendum: full authentication series and Entra ID → AWS section (2026-12-06)
+
+**Goal:** coworkers who come to help should understand exactly how an Entra ID sign-in becomes access to AWS resources. In this environment, the user signs in at My Apps, clicks the AWS tile, a SAML assertion is posted to `signin.aws.amazon.com/saml`, they pick an account and role, STS issues temporary credentials, every call is SigV4-signed, and IAM policies decide. This is Entra ID federated directly to an IAM SAML identity provider, not IAM Identity Center.
+
+**Learning path (10 pages):** Basic → Digest → Sessions + cookies → Bearer tokens / JWT → OAuth + OIDC → SAML → STS + roles → SigV4 → IAM policy → Entra ID → AWS end to end.
+
+- `authentication/` gains `jwt.html`, `oauth-oidc.html` and `saml.html`. The section page has cards 1–6.
+- New section `entra-aws/` has `sts-roles.html`, `sigv4.html`, `iam-policy.html` and the capstone `entra-to-aws.html`. Its `index.html` follows the Authentication section-page pattern.
+- On the home page: an Entra ID → AWS card, the Authentication card updated to 6 topics, and a numbered learning path across both sections (`.path` styles in `assets/site.css`).
+- Every explainer's `.next` strip and Learn prompt series line list the full path.
+- Each new page was built by its own agent against a common brief (match the existing explainers' structure and tokens, real crypto via WebCrypto where the topic has it, fake values only, Learn prompt matching the page). Then they were integrated and reviewed here.
+- Accuracy anchors:
+  - SigV4 reproduces AWS's published ListUsers example signature (`5d672d79…b5d7`).
+  - PKCE reproduces the RFC 7636 test vector.
+  - JWT HS256, SAML digests and SigV4 variants were cross-checked against Node `crypto`.
+  - The IAM evaluator passes 29 cases.
+  - The AADSTS50105, SAML federation and AccessDenied wordings were checked against Microsoft and AWS docs.
+- `check_site.py` now skips dot-directories (local agent worktrees under `.claude/`). `browser_test.mjs` launches the browser with extensions disabled (policy-installed extensions hung headless runs), and its prompt-topic check handles short titles like "SAML 2.0".
+- **Verification:** `check_site.py` reports 0 broken links and 0 explainer problems across 13 pages. `browser_test.mjs` passes 158/158 across 10 explainers. Each page also has its own lab test (31–42 checks). Screenshots were checked at 1000px light/dark and 375px.

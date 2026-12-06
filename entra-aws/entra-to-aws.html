@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entra ID to AWS, End to End</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one sequence diagram for the whole sign-in, five lanes, stepped through
+   message by message. Below it, a troubleshooting bench: pick a symptom, see which
+   step broke, why, and what to check. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --sid: #1d5fbf; --sid-bg: #e3edfc;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+a { color: var(--sid); }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+code { font-size: .88em; overflow-wrap: anywhere; }
+section { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.note { font-size: .88rem; color: var(--muted); }
+
+/* Sequence diagram */
+.diagram { overflow-x: auto; padding: 10px; }
+svg { display: block; width: 100%; min-width: 660px; height: auto; }
+.lane-box { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+.lane-title { font: 600 14px var(--display); fill: var(--ink); }
+.lane-sub { font: 400 10px var(--mono); fill: var(--muted); }
+.life { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 5; }
+.msg { cursor: pointer; transition: opacity .2s; }
+.msg line { stroke: var(--muted); stroke-width: 1.5; }
+.msg polygon { fill: var(--muted); }
+.msg text { font: 500 11px var(--mono); fill: var(--muted); }
+.msg rect { fill: var(--paper); stroke: var(--muted); stroke-width: 1.2; }
+.msg .badge { fill: var(--panel); stroke: var(--muted); }
+.msg .badge-n { font: 600 11px var(--mono); }
+.dim .msg { opacity: .5; }
+.dim .msg.on { opacity: 1; }
+.msg.on line { stroke: var(--sid); stroke-width: 2.5; }
+.msg.on polygon { fill: var(--sid); }
+.msg.on text { fill: var(--ink); font-weight: 600; }
+.msg.on rect { fill: var(--sid-bg); stroke: var(--sid); }
+.msg.on .badge { fill: var(--sid); stroke: var(--sid); }
+.msg.on .badge-n { fill: var(--paper); }
+.msg.on.fail line { stroke: var(--danger); }
+.msg.on.fail polygon { fill: var(--danger); }
+.msg.on.fail rect { fill: var(--danger-bg); stroke: var(--danger); }
+.msg.on.fail .badge { fill: var(--danger); stroke: var(--danger); }
+
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps button { font: 500 .85rem var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.steps button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.step-body { display: flex; flex-direction: column; gap: 10px; }
+.step-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.step-head .where { font: 500 .78rem var(--mono); color: var(--muted); }
+.step-body p { max-width: 72ch; }
+.learn { font: 500 .85rem var(--body); }
+pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line);
+  font-size: .76rem; line-height: 1.55; overflow-x: auto; white-space: pre; }
+.nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn, .nav button { font: 600 .9rem var(--body); padding: 9px 16px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn.ghost, .nav button.ghost { background: transparent; color: var(--ink); }
+.nav button:disabled, .btn:disabled { opacity: .35; cursor: default; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+
+.callout { border-left: 4px solid var(--cred); display: flex; flex-direction: column; gap: 6px; }
+.callout h3 { color: var(--cred); }
+
+/* Troubleshooting bench */
+.bench { display: grid; grid-template-columns: 270px 1fr; gap: 14px; align-items: start; }
+.symptoms { display: flex; flex-direction: column; gap: 6px; }
+.symptoms button { text-align: left; font: 500 .86rem var(--body); padding: 9px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); line-height: 1.35; }
+.symptoms button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.symptoms button .k { display: block; font: 500 .7rem var(--mono); color: var(--muted); margin-top: 2px; }
+.symptoms button[aria-pressed="true"] .k { color: var(--paper); opacity: .8; }
+.diag { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.diag .strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; list-style: none; margin: 0; padding: 0; }
+.strip li { font: 600 .7rem var(--mono); text-align: center; padding: 6px 2px; border-radius: 6px; border: 1px solid var(--line);
+  color: var(--muted); background: var(--paper); overflow-wrap: anywhere; line-height: 1.25; }
+.strip li small { display: block; font: 500 .62rem var(--body); }
+.strip li.ok { color: var(--safe); background: var(--safe-bg); border-color: var(--safe); }
+.strip li.cause { color: var(--cred); background: var(--cred-bg); border-color: var(--cred); }
+.strip li.fail { color: var(--danger); background: var(--danger-bg); border-color: var(--danger); box-shadow: 0 0 0 2px var(--danger); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .75rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: .8em; height: .8em; border-radius: 3px; margin-right: 4px; vertical-align: -1px; border: 1px solid; }
+.legend .l-ok::before { background: var(--safe-bg); border-color: var(--safe); }
+.legend .l-cause::before { background: var(--cred-bg); border-color: var(--cred); }
+.legend .l-fail::before { background: var(--danger-bg); border-color: var(--danger); }
+.verdict { font: 600 .95rem var(--body); color: var(--danger); }
+.tag { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.diag pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--danger); background: var(--danger-bg); border-color: var(--danger); }
+.diag pre.plain { color: var(--ink); background: var(--paper); border-color: var(--line); }
+.diag ul, .diag ol { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+.diag .block { display: flex; flex-direction: column; gap: 4px; }
+#why { font-size: .92rem; display: flex; flex-direction: column; gap: 6px; }
+
+/* Quick reference */
+.ref { display: grid; grid-template-columns: 180px 1fr; gap: 12px 16px; margin: 0; }
+.ref dt { font: 600 .9rem var(--display); }
+.ref dd { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: .92rem; min-width: 0; }
+.map { display: flex; flex-wrap: wrap; gap: 4px 6px; font: 500 .78rem var(--mono); align-items: center; }
+.map span { padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+.map i { font-style: normal; color: var(--muted); }
+
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--sid); background: var(--sid-bg); }
+.next i { font-style: normal; color: var(--muted); }
+@media (max-width: 760px) {
+  .bench { grid-template-columns: 1fr; }
+}
+@media (max-width: 680px) {
+  h1 { font-size: 1.7rem; }
+  .facts, .ref { grid-template-columns: 1fr; }
+  .ref dd { margin-bottom: 6px; }
+  .diag .strip { grid-template-columns: repeat(4, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .msg { transition: none; } }
+</style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
+</head>
+<body>
+<main>
+  <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Entra ID → AWS</a>
+    <h1>Entra ID to AWS, End to End</h1>
+    <p class="lede">One click on the AWS tile in My Apps runs every idea from this series in order. A session cookie keeps you signed in to Entra ID. A signed SAML assertion carries your roles to AWS. STS swaps it for temporary credentials. SigV4 signs every request with them, and IAM policy decides each one. Entra ID and AWS never talk to each other directly: your browser carries everything.</p>
+  </header>
+
+  <section aria-labelledby="h-flow">
+    <h2 id="h-flow">The whole flow, one message at a time</h2>
+    <div class="panel diagram">
+      <svg id="seq" viewBox="0 0 880 620" role="img" aria-labelledby="seq-t">
+        <title id="seq-t">Sequence diagram: browser, Entra ID, AWS sign-in, AWS STS and an AWS service such as S3 exchanging the sign-in messages</title>
+      </svg>
+    </div>
+    <div class="steps" id="steps" role="group" aria-label="Steps"></div>
+    <div class="panel step-body">
+      <div class="step-head">
+        <h3 id="step-title"></h3>
+        <span class="where" id="step-where"></span>
+      </div>
+      <p id="step-text" aria-live="polite"></p>
+      <pre id="step-msg" tabindex="0" aria-label="Message for this step"></pre>
+      <a class="learn" id="step-learn" href="../authentication/sessions.html">Learn more</a>
+    </div>
+    <div class="nav">
+      <button type="button" class="ghost" id="prev">Back</button>
+      <button type="button" id="next">Next step</button>
+    </div>
+  </section>
+
+  <div class="panel callout" role="note">
+    <h3>“I pick a VPC on the AWS page.” You pick an account and a role.</h3>
+    <p>The page after the AWS tile lists <strong>AWS accounts</strong> (by ID or alias) and, under each, the <strong>roles</strong> you may use there. A VPC is a private network that lives <em>inside</em> an account. Pick “Developer in 111122223333” and you get whatever that role can see in that account, in every VPC and region it allows. If you only have one role, AWS skips this page and signs you straight in.</p>
+  </div>
+
+  <section aria-labelledby="h-break">
+    <h2 id="h-break">Where does it break?</h2>
+    <p class="note">Pick what the person you are helping sees. The strip shows how far the sign-in got, which step failed, and where the real cause lives.</p>
+    <div class="bench">
+      <div class="symptoms" id="symptoms" role="group" aria-label="Symptoms"></div>
+      <div class="panel diag" id="diag" aria-live="polite">
+        <ol class="strip" id="strip" aria-label="Steps reached"></ol>
+        <div class="legend" aria-hidden="true"><span class="l-ok">worked</span><span class="l-cause">real cause</span><span class="l-fail">fails here</span></div>
+        <p class="verdict" id="verdict"></p>
+        <div class="block"><span class="tag" id="see-tag">What you see</span><pre id="see"></pre></div>
+        <div class="block"><span class="tag">Why</span><div id="why"></div></div>
+        <div class="block"><span class="tag">What to check</span><ol id="check"></ol></div>
+        <div class="nav">
+          <button type="button" class="btn ghost" id="show-step">Show this step in the flow</button>
+          <a class="learn" id="diag-learn" href="../authentication/saml.html">Learn more</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-ref">
+    <h2 id="h-ref">Quick reference for helpers</h2>
+    <div class="panel">
+      <dl class="ref">
+        <dt>Who am I right now?</dt>
+        <dd>
+          <span>In the console, open the account menu (top right): it shows the role, your session name and the account ID. From the CLI or CloudShell:</span>
+<pre>$ aws sts get-caller-identity
+{
+    "UserId": "AROAEXAMPLEROLEID1234:alice@example.com",
+    "Account": "111122223333",
+    "Arn": "arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com"
+}</pre>
+          <span>Read the Arn as <code>assumed-role/&lt;role&gt;/&lt;session name&gt;</code>. Wrong account or wrong role explains most “it worked for me” puzzles.</span>
+        </dd>
+        <dt>Where the role list comes from</dt>
+        <dd>
+          <span>Entra ID, not AWS. In the AWS enterprise app, a group such as <code>AWS-Dev-111122223333</code> is assigned an app role whose value is a pair:</span>
+          <code>arn:aws:iam::111122223333:role/Developer,arn:aws:iam::111122223333:saml-provider/EntraID</code>
+          <span>Every pair you qualify for becomes one value of the <code>https://aws.amazon.com/SAML/Attributes/Role</code> attribute, and one entry on the role picker. Group changes show up on the next assertion, so click the tile again.</span>
+        </dd>
+        <dt>Session length</dt>
+        <dd><span>1 hour by default. Entra can send a <code>SessionDuration</code> attribute (900 to 43200 seconds), but it cannot go past the role's maximum session duration (1 to 12 hours, set on the IAM role). When it runs out, click the AWS tile again for fresh credentials.</span></dd>
+        <dt>See the assertion</dt>
+        <dd><span>Browser dev tools → Network → the POST to <code>signin.aws.amazon.com/saml</code> → Payload → <code>SAMLResponse</code>. URL-decode, then base64-decode it. It is a live credential for a few minutes, so don't paste a real one into an online decoder.</span></dd>
+        <dt>Step → protocol</dt>
+        <dd>
+          <div class="map" aria-label="Each step and the protocol it uses">
+            <span>1 Entra sign-in: session cookie</span><i>→</i><span>2–4 assertion + picker: SAML</span><i>→</i><span>5 credentials: STS</span><i>→</i><span>6 console: session cookie</span><i>→</i><span>7 every call: SigV4</span><i>→</i><span>8 allow or deny: IAM</span>
+          </div>
+        </dd>
+      </dl>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>Entra proves who, AWS decides what</h3><p>Entra checks the password and MFA and lists the roles you may use. AWS decides everything after that: the role's trust policy lets you in, and IAM policies decide what the role can do.</p></div>
+      <div class="panel"><h3>The browser carries the proof</h3><p>Entra and AWS never call each other. The signed assertion rides through your browser, and AWS trusts the certificate it was given in advance. Rotate the certificate in Entra, and you must update it in IAM too.</p></div>
+      <div class="panel"><h3>Every click is a signed request</h3><p>After sign-in, each console click and CLI call is an API request signed with SigV4 using temporary credentials, and IAM checks every one. Signing in fine says nothing about being allowed.</p></div>
+    </div>
+    <div class="next" aria-label="Where this page sits in the learning path">
+      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span><i>→</i><span>SAML</span><i>→</i><span>STS + roles</span><i>→</i><span>SigV4</span><i>→</i><span>IAM policy</span><i>→</i><span class="here">Entra ID → AWS</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var L = { sessions: '../authentication/sessions.html', saml: '../authentication/saml.html',
+            sts: 'sts-roles.html', sigv4: 'sigv4.html', iam: 'iam-policy.html' };
+  var LEARN = { sessions: 'Sessions + cookies', saml: 'SAML', sts: 'STS + roles', sigv4: 'SigV4', iam: 'IAM policy evaluation' };
+
+  // ---- Diagram data: five lanes, fifteen rows, each row belongs to one step ----
+  var LANES = [
+    { x: 80, t: 'Browser', s: 'alice@example.com' },
+    { x: 250, t: 'Entra ID', s: 'login.microsoftonline.com' },
+    { x: 430, t: 'AWS sign-in', s: 'signin.aws.amazon.com' },
+    { x: 610, t: 'AWS STS', s: 'sts.amazonaws.com' },
+    { x: 790, t: 'AWS service', s: 'e.g. S3' }
+  ];
+  var ROWS = [
+    { s: 0, f: 0, t: 1, label: 'password + MFA' },
+    { s: 0, f: 1, t: 0, label: 'Set-Cookie: ESTSAUTH' },
+    { s: 1, f: 0, t: 1, label: 'click the AWS tile' },
+    { s: 1, f: 1, t: 0, label: 'form: SAMLResponse' },
+    { s: 2, f: 0, t: 2, label: 'POST /saml  SAMLResponse=…' },
+    { s: 2, note: 2, label: 'verify signature (IdP cert)' },
+    { s: 3, f: 2, t: 0, label: 'role picker: accounts + roles' },
+    { s: 3, f: 0, t: 2, label: 'chosen account + role' },
+    { s: 4, f: 2, t: 3, label: 'AssumeRoleWithSAML' },
+    { s: 4, note: 3, label: 'check trust policy' },
+    { s: 4, f: 3, t: 2, label: 'temporary credentials' },
+    { s: 5, f: 2, t: 0, label: 'Set-Cookie: console session' },
+    { s: 6, f: 0, t: 4, label: 'SigV4-signed request + X-Amz-Security-Token' },
+    { s: 7, note: 4, label: 'IAM policy evaluation' },
+    { s: 7, f: 4, t: 0, label: '200 OK  or  403 AccessDenied' }
+  ];
+
+  var SAML_B64 = 'PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIElEPSJf…';
+
+  var STEPS = [
+    { name: '1. Entra sign-in', title: 'Sign in to Entra ID at My Apps', where: 'Browser ⇄ Entra ID · session cookie', learn: 'sessions',
+      text: 'Alice opens myapps.microsoft.com and is sent to Entra ID. She enters her password and approves MFA. Entra ID sets its own session cookie, so later clicks in My Apps need no password. AWS never sees this cookie.',
+      msg: 'GET https://myapps.microsoft.com/\n→ 302 to https://login.microsoftonline.com/…   (sign-in page)\n\n   alice@example.com + password, then MFA approved\n\nHTTP/1.1 302 Found\nLocation: https://myapps.microsoft.com/…\nSet-Cookie: ESTSAUTH=<opaque Entra session>; path=/; secure; HttpOnly; SameSite=None\n\n(The cookie name is Microsoft\'s. What matters: it is a session\ncookie for Entra ID only, scoped to login.microsoftonline.com.)' },
+    { name: '2. SAML form', title: 'Click the AWS tile: Entra builds a signed assertion', where: 'Entra ID → Browser · SAML (IdP-initiated, HTTP-POST binding)', learn: 'saml',
+      text: 'Entra ID finds Alice\'s session cookie, checks she is assigned to the AWS enterprise app, and builds a SAML assertion signed with the app\'s certificate. It does not send it to AWS. It returns a tiny HTML page that makes the browser post it to AWS.',
+      msg: 'HTTP/1.1 200 OK\nContent-Type: text/html\n\n<html><body onload="document.forms[0].submit()">\n  <form method="POST" action="https://signin.aws.amazon.com/saml">\n    <input type="hidden" name="SAMLResponse"\n           value="' + SAML_B64 + '">\n  </form>\n</body></html>\n\n(simplified; SAMLResponse is the whole signed XML, base64-encoded)' },
+    { name: '3. AWS validates', title: 'The browser posts it; AWS checks the signature', where: 'Browser → AWS sign-in · SAML', learn: 'saml',
+      text: 'The browser POSTs the form to https://signin.aws.amazon.com/saml. AWS decodes it and checks the signature against the certificate stored in the account\'s IAM SAML identity provider (EntraID). It also checks the audience, the recipient and the time window. No call to Entra ID: the certificate is the trust.',
+      msg: 'POST https://signin.aws.amazon.com/saml\nContent-Type: application/x-www-form-urlencoded\n\nSAMLResponse=' + SAML_B64.slice(0, 40) + '…\n\n── decoded (abridged) ──\n<Issuer>https://sts.windows.net/00000000-0000-0000-0000-000000000000/</Issuer>\n<ds:Signature> … signed with the Entra app\'s SAML certificate … </ds:Signature>\n<Subject>\n  <NameID>alice@example.com</NameID>\n  <SubjectConfirmationData Recipient="https://signin.aws.amazon.com/saml"\n                           NotOnOrAfter="2026-12-06T14:05:00Z"/>\n</Subject>\n<Conditions NotBefore="2026-12-06T13:55:00Z" NotOnOrAfter="2026-12-06T15:00:00Z">\n  <Audience>https://signin.aws.amazon.com/saml</Audience>\n</Conditions>\n<Attribute Name="https://aws.amazon.com/SAML/Attributes/Role">\n  <AttributeValue>arn:aws:iam::111122223333:role/Developer,arn:aws:iam::111122223333:saml-provider/EntraID</AttributeValue>\n  <AttributeValue>arn:aws:iam::111122223333:role/ReadOnly,arn:aws:iam::111122223333:saml-provider/EntraID</AttributeValue>\n  <AttributeValue>arn:aws:iam::444455556666:role/Admin,arn:aws:iam::444455556666:saml-provider/EntraID</AttributeValue>\n</Attribute>\n<Attribute Name="https://aws.amazon.com/SAML/Attributes/RoleSessionName">\n  <AttributeValue>alice@example.com</AttributeValue>\n</Attribute>\n<Attribute Name="https://aws.amazon.com/SAML/Attributes/SessionDuration">\n  <AttributeValue>3600</AttributeValue>\n</Attribute>' },
+    { name: '4. Pick a role', title: 'The role picker: account + role', where: 'AWS sign-in ⇄ Browser', learn: 'sts',
+      text: 'Each Role value is one "role ARN, provider ARN" pair, so AWS lists every account and role in the assertion. Alice picks one. With a single Role value, AWS skips this page. This is an account and a role, not a VPC.',
+      msg: 'https://signin.aws.amazon.com/saml\n\n  Select a role:\n\n  Account: 111122223333\n    ( ) Developer\n    ( ) ReadOnly\n\n  Account: 444455556666\n    ( ) Admin\n\n  [ Sign in ]\n\n→ Alice picks Developer in 111122223333; the browser posts her choice back.' },
+    { name: '5. STS', title: 'AssumeRoleWithSAML: trust policy, then temporary credentials', where: 'AWS sign-in → AWS STS · STS + roles', learn: 'sts',
+      text: 'The sign-in service calls STS AssumeRoleWithSAML with the chosen role, its provider and the assertion. STS checks the role\'s trust policy: it must trust that exact SAML provider. If it does, STS returns temporary credentials that expire (1 hour by default, at most the role\'s maximum of up to 12 hours). This call is not SigV4-signed: the assertion is the proof.',
+      msg: 'POST https://sts.amazonaws.com/\nAction=AssumeRoleWithSAML&Version=2011-06-15\n&RoleArn=arn:aws:iam::111122223333:role/Developer\n&PrincipalArn=arn:aws:iam::111122223333:saml-provider/EntraID\n&SAMLAssertion=' + SAML_B64.slice(0, 24) + '…\n&DurationSeconds=3600\n\n── Developer role trust policy (checked) ──\n{ "Effect": "Allow",\n  "Principal": { "Federated": "arn:aws:iam::111122223333:saml-provider/EntraID" },\n  "Action": "sts:AssumeRoleWithSAML",\n  "Condition": { "StringEquals": { "SAML:aud": "https://signin.aws.amazon.com/saml" } } }\n\n── response (as the CLI shows it) ──\n{\n  "Credentials": {\n    "AccessKeyId": "ASIAIOSFODNN7EXAMPLE",\n    "SecretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",\n    "SessionToken": "IQoJb3JpZ2luX2VjEXAMPLE…",\n    "Expiration": "2026-12-06T15:00:00Z"\n  },\n  "AssumedRoleUser": {\n    "AssumedRoleId": "AROAEXAMPLEROLEID1234:alice@example.com",\n    "Arn": "arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com"\n  },\n  "Subject": "alice@example.com",\n  "SubjectType": "persistent",\n  "Issuer": "https://sts.windows.net/00000000-0000-0000-0000-000000000000/",\n  "Audience": "https://signin.aws.amazon.com/saml"\n}' },
+    { name: '6. Console cookie', title: 'The console sets its own session cookie', where: 'AWS sign-in → Browser · session cookie', learn: 'sessions',
+      text: 'AWS redirects Alice into the console and sets its own session cookie for aws.amazon.com. The console holds her temporary credentials for this session and uses them for every action. This is a second, separate session: signing out of AWS does not sign her out of Entra ID.',
+      msg: 'HTTP/1.1 302 Found\nLocation: https://console.aws.amazon.com/console/home\nSet-Cookie: <console session cookie>=<opaque>; Domain=.aws.amazon.com; Secure; HttpOnly\n\n(Cookie names are AWS internals. The session ends when the\ntemporary credentials expire, here at 2026-12-06T15:00:00Z.)\n\nAccount menu, top right:\n  Developer/alice@example.com   Account ID: 1111-2222-3333' },
+    { name: '7. SigV4', title: 'Every click is a SigV4-signed API request', where: 'Browser / console → AWS service · SigV4', learn: 'sigv4',
+      text: 'Opening the S3 page lists buckets and objects. Each of those is an AWS API call, signed with SigV4 using the temporary secret key. Temporary credentials also need the session token, sent as X-Amz-Security-Token. The CLI does exactly the same.',
+      msg: 'GET /?list-type=2 HTTP/1.1\nHost: example-bucket.s3.us-east-1.amazonaws.com\nX-Amz-Date: 20261206T140512Z\nX-Amz-Content-SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nX-Amz-Security-Token: IQoJb3JpZ2luX2VjEXAMPLE…\nAuthorization: AWS4-HMAC-SHA256\n  Credential=ASIAIOSFODNN7EXAMPLE/20261206/us-east-1/s3/aws4_request,\n  SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token,\n  Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924aEXAMPLE' },
+    { name: '8. IAM decision', title: 'IAM policy evaluation: allow or deny', where: 'AWS service · IAM policy', learn: 'iam',
+      text: 'S3 checks the signature, then asks IAM whether this principal may do this action on this resource. An explicit deny anywhere wins. An organization SCP must allow it. Then an identity policy on the role, or a resource policy such as a bucket policy, must allow it. No allow means an implicit deny.',
+      msg: 'Principal: arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com\nAction:    s3:ListBucket\nResource:  arn:aws:s3:::example-bucket\n\n1. Explicit Deny in any policy?           no\n2. SCP (AWS Organizations) allows it?     yes\n3. Identity or resource policy allows it? yes  (Developer role policy)\n                                          → ALLOW\nHTTP/1.1 200 OK\n<ListBucketResult> … </ListBucketResult>\n\n(No allow anywhere → implicit deny → HTTP/1.1 403 AccessDenied)' }
+  ];
+
+  // ---- Troubleshooting cases. fail = step where it visibly fails; cause = where the real cause lives ----
+  var CASES = [
+    { key: 'aadsts', label: 'AADSTS50105 after clicking the AWS tile', k: 'or the tile is missing from My Apps', fail: 1, cause: 1, learn: 'saml',
+      seeTag: 'What you see (Entra ID sign-in page)',
+      see: 'AADSTS50105: The signed in user is not assigned to a role for the application.\n\n(The page fills in the user and app name; newer wording says the user is\nblocked because they are not a direct member of a group with access.)',
+      why: '<p>Entra ID stopped before building any assertion. The AWS enterprise app has <strong>Assignment required</strong> set to Yes, and Alice is not assigned to it, either directly or through a group she is a <em>direct</em> member of. Nested groups do not count. AWS was never contacted. The same missing assignment also hides the tile in My Apps.</p>',
+      check: ['Entra admin center → Enterprise applications → the AWS app → Users and groups: is Alice or one of her groups listed?',
+              'Is she a direct member of that group (for example <code>AWS-Dev-111122223333</code>), not a member of a group inside it?',
+              'Entra sign-in logs, filtered to Alice and the AWS app, show the failure and the error code.',
+              'Test as the affected user, not an admin account.'] },
+    { key: 'norole', label: 'Role picker is missing a role, or shows none', k: 'e.g. Admin in 444455556666 is not listed', fail: 3, cause: 1, learn: 'saml',
+      seeTag: 'What you see (AWS role picker)',
+      see: 'Account: 111122223333\n  ( ) Developer\n  ( ) ReadOnly\n\n(Admin in 444455556666 is not there. If the assertion carries no Role\nvalues at all, the sign-in page instead shows: "Your request included\nan invalid SAML response. To logout, click here.")',
+      plain: true,
+      why: '<p>AWS lists exactly the Role values in the assertion, and Entra ID builds those from group assignments. So the gap is in Entra ID: Alice is not in the group, the group is not assigned the app role for that AWS role, or the app role\'s value (<code>role ARN,provider ARN</code>) is wrong or was never created. AWS cannot add a role Entra ID did not send.</p>',
+      check: ['Decode the SAMLResponse (dev tools → Network → POST to signin.aws.amazon.com/saml) and read the Role attribute values.',
+              'Entra: is Alice a direct member of the group for that role, for example <code>AWS-Admin-444455556666</code>?',
+              'AWS app → Users and groups: is that group assigned, and with which app role?',
+              'Group changes only appear in a new assertion: click the AWS tile again.'] },
+    { key: 'invalid', label: '“Your request included an invalid SAML response”', k: 'AWS sign-in page, right after the tile', fail: 2, cause: 2, learn: 'saml',
+      seeTag: 'What you see (signin.aws.amazon.com)',
+      see: 'Your request included an invalid SAML response. To logout, click here.\n\nMore specific messages AWS documents for related causes:\n  Response signature invalid (Service: AWSSecurityTokenService; Status Code: 400; Error Code: InvalidIdentityToken)\n  Response does not contain the required audience.',
+      why: '<p>AWS received the assertion and rejected it before showing any roles. Common causes:</p><ul>' +
+           '<li><strong>Missing or malformed Role attribute.</strong> No <code>https://aws.amazon.com/SAML/Attributes/Role</code> values, or a pair that is not <code>role ARN,provider ARN</code>.</li>' +
+           '<li><strong>Certificate rotated in Entra ID but not in IAM.</strong> AWS checks the signature against the certificate it was given. After a rotation, the IAM identity provider still has the old one.</li>' +
+           '<li><strong>Expired assertion or clock skew.</strong> The assertion is only valid for minutes. A reloaded old tab, the Back button, or a badly wrong clock sends a stale one.</li>' +
+           '<li><strong>Wrong audience.</strong> The app\'s Identifier (Entity ID) no longer matches what AWS expects, <code>https://signin.aws.amazon.com/saml</code>.</li></ul>',
+      check: ['Start fresh from My Apps, not a bookmark or an old tab.',
+              'Compare the active SAML signing certificate (thumbprint, expiry) in the Entra app with the IAM identity provider EntraID. If they differ, download the Federation Metadata XML from Entra and update the provider (console or <code>aws iam update-saml-provider</code>).',
+              'Decode the SAMLResponse: check the Role values, <code>Audience</code>, and the <code>NotBefore</code> / <code>NotOnOrAfter</code> times.',
+              'In the Entra app, check Identifier and Reply URL are <code>https://signin.aws.amazon.com/saml</code>.'] },
+    { key: 'trust', label: '“Not authorized to perform sts:AssumeRoleWithSAML”', k: 'after picking a role', fail: 4, cause: 4, learn: 'sts',
+      seeTag: 'What you see (AWS sign-in)',
+      see: 'Not authorized to perform sts:AssumeRoleWithSAML (Service: AWSSecurityTokenService; Status Code: 403; Error Code: AccessDenied)',
+      why: '<p>The assertion was valid, but STS would not let it assume the chosen role. Most often the role\'s trust policy names a <strong>different SAML provider</strong> from the one in the Role attribute, for example an old provider left over from a rename:</p>' +
+           '<pre class="plain">Role attribute says:  …:saml-provider/EntraID\nTrust policy says:    "Federated": "arn:aws:iam::111122223333:saml-provider/AzureAD"</pre>' +
+           '<p>Other causes: the trust policy lacks <code>sts:AssumeRoleWithSAML</code>, a condition such as <code>SAML:aud</code> does not match, or the role name in the Role attribute is misspelled or does not exist (role names are case sensitive). If the provider ARN itself names no provider in IAM, AWS says “Specified provider doesn\'t exist.”</p>',
+      check: ['IAM → Roles → the role → Trust relationships: compare <code>Principal.Federated</code> with the provider ARN in the decoded Role value, character for character.',
+              'Check the trust policy allows <code>sts:AssumeRoleWithSAML</code> and its conditions match the assertion.',
+              'IAM → Identity providers: does the named provider exist in that account?',
+              'Check the role ARN in the Entra app role value matches the real role name exactly.'] },
+    { key: 'expired', label: 'Worked an hour ago, now ExpiredToken', k: 'or the console asks to sign in again', fail: 6, cause: 4, learn: 'sts',
+      seeTag: 'What you see (AWS CLI)',
+      see: 'An error occurred (ExpiredToken) when calling the ListObjectsV2 operation: The provided token has expired.\n\n(In the console, the session ends and AWS asks you to sign in again.)',
+      why: '<p>Nothing is broken. STS issued temporary credentials with an <code>Expiration</code> (step 5), and SigV4 requests made with them after that time are refused. The default is 1 hour. Entra ID can ask for more with the <code>SessionDuration</code> attribute, up to the role\'s maximum session duration (at most 12 hours).</p>',
+      check: ['Go back to My Apps and click the AWS tile again for a fresh assertion and fresh credentials.',
+              'For the CLI, refresh the credentials with the same tool that got them.',
+              'Need longer sessions? Raise the role\'s maximum session duration in IAM and the <code>SessionDuration</code> value Entra ID sends. Both are needed.'] },
+    { key: 'denied', label: 'Signed in fine, but “is not authorized to perform: …”', k: 'a specific action fails', fail: 7, cause: 7, learn: 'iam',
+      seeTag: 'What you see (AWS CLI)',
+      see: 'An error occurred (AccessDenied) when calling the PutObject operation: User: arn:aws:sts::111122223333:assumed-role/ReadOnly/alice@example.com is not authorized to perform: s3:PutObject on resource: "arn:aws:s3:::example-bucket/report.csv" because no identity-based policy allows the s3:PutObject action',
+      why: '<p>Authentication worked; authorization did not. The request was signed correctly and IAM said no. Read the end of the message: it names the policy type that decided.</p><ul>' +
+           '<li><code>because no identity-based policy allows</code>: the role\'s own policies lack this permission (implicit deny).</li>' +
+           '<li><code>with an explicit deny in an identity-based policy</code>: a policy on the role denies it.</li>' +
+           '<li><code>with an explicit deny in a service control policy</code>: an AWS Organizations SCP blocks it. The account admin cannot override it.</li>' +
+           '<li><code>with an explicit deny in a resource-based policy</code>: for example the bucket policy denies it.</li></ul>' +
+           '<p>Also check the role in the ARN. Here Alice is in <strong>ReadOnly</strong>, not Developer.</p>',
+      check: ['Run <code>aws sts get-caller-identity</code>: right account, right role?',
+              'Match the “because …” phrase to the policy type above, then read that policy.',
+              'CloudTrail shows the denied event with <code>errorCode</code> AccessDenied; the IAM policy simulator can test the role.',
+              'Some services and cross-account cases return a shorter message without the “because” part.'] },
+    { key: 'vpc', label: 'I picked the wrong account (“the VPC isn\'t there”)', k: 'no error, resources look missing', fail: 3, cause: 3, learn: 'sts',
+      seeTag: 'What you see (console)',
+      see: 'No error. The EC2 or VPC page is empty, or shows someone else\'s resources.\n\nAccount menu: ReadOnly/alice@example.com   Account ID: 1111-2222-3333\n(but the VPC you want lives in 4444-5555-6666)',
+      plain: true,
+      why: '<p>The role picker chose an <strong>account and a role</strong>, not a VPC. A VPC is a network inside one account, in one region. If the resources live in another account, this role cannot see them. A wrong <strong>region</strong> in the console header looks exactly the same.</p>',
+      check: ['Account menu (top right) or <code>aws sts get-caller-identity</code>: which account and role?',
+              'Check the region selector in the console header.',
+              'To switch, sign out of the console, click the AWS tile again, and pick the other account\'s role.',
+              'Not on the picker at all? That is the “missing role” case above.'] }
+  ];
+
+  var st = { step: 0, failView: false, sym: 0 };
+  var rowEls = [];
+
+  function el(name, attrs, text) {
+    var e = document.createElementNS(SVGNS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function buildDiagram() {
+    var svg = $('seq'), top = 92, gap = 34, bottom = top + ROWS.length * gap;
+    svg.setAttribute('viewBox', '0 0 880 ' + (bottom + 6));
+    LANES.forEach(function (l) {
+      svg.appendChild(el('line', { 'class': 'life', x1: l.x, y1: 58, x2: l.x, y2: bottom }));
+      svg.appendChild(el('rect', { 'class': 'lane-box', x: l.x - 72, y: 10, width: 144, height: 48, rx: 8 }));
+      svg.appendChild(el('text', { 'class': 'lane-title', x: l.x, y: 31, 'text-anchor': 'middle' }, l.t));
+      svg.appendChild(el('text', { 'class': 'lane-sub', x: l.x, y: 47, 'text-anchor': 'middle' }, l.s));
+    });
+    var seen = {};
+    ROWS.forEach(function (r, i) {
+      var y = top + i * gap, g = el('g', { 'class': 'msg', 'data-step': r.s });
+      if (r.note != null) {
+        var x = Math.min(LANES[r.note].x, 880 - 96);
+        g.appendChild(el('rect', { x: x - 94, y: y - 13, width: 188, height: 24, rx: 5 }));
+        g.appendChild(el('text', { x: x, y: y + 3, 'text-anchor': 'middle' }, r.label));
+      } else {
+        var x1 = LANES[r.f].x, x2 = LANES[r.t].x, dir = x2 > x1 ? 1 : -1, tip = x2 - dir * 2;
+        g.appendChild(el('line', { x1: x1, y1: y + 6, x2: tip - dir * 8, y2: y + 6 }));
+        g.appendChild(el('polygon', { points: tip + ',' + (y + 6) + ' ' + (tip - dir * 10) + ',' + (y + 1) + ' ' + (tip - dir * 10) + ',' + (y + 11) }));
+        g.appendChild(el('text', { x: (x1 + x2) / 2, y: y - 1, 'text-anchor': 'middle' }, r.label));
+      }
+      if (!seen[r.s]) {
+        seen[r.s] = true;
+        g.appendChild(el('circle', { 'class': 'badge', cx: 18, cy: y + 2, r: 10 }));
+        g.appendChild(el('text', { 'class': 'badge-n', x: 18, y: y + 6, 'text-anchor': 'middle' }, String(r.s + 1)));
+      }
+      g.addEventListener('click', function () { go(r.s, false); });
+      svg.appendChild(g);
+      rowEls.push(g);
+    });
+  }
+
+  function renderStep() {
+    var s = STEPS[st.step];
+    $('seq').setAttribute('class', 'dim');
+    rowEls.forEach(function (g) {
+      var on = Number(g.getAttribute('data-step')) === st.step;
+      g.setAttribute('class', 'msg' + (on ? ' on' + (st.failView ? ' fail' : '') : ''));
+    });
+    $('step-title').textContent = s.title;
+    $('step-where').textContent = s.where;
+    $('step-text').textContent = (st.failView ? 'Troubleshooting: this is where it fails. ' : '') + s.text;
+    $('step-msg').textContent = s.msg;
+    $('step-learn').href = L[s.learn];
+    $('step-learn').textContent = 'Learn more: ' + LEARN[s.learn] + ' →';
+    var btns = $('steps').children;
+    for (var i = 0; i < btns.length; i++) {
+      if (i === st.step) btns[i].setAttribute('aria-current', 'step'); else btns[i].removeAttribute('aria-current');
+    }
+    $('prev').disabled = st.step === 0;
+    $('next').textContent = st.step === STEPS.length - 1 ? 'Start over' : 'Next step';
+  }
+  function go(i, failView) { st.step = i; st.failView = !!failView; renderStep(); }
+
+  function renderCase() {
+    var c = CASES[st.sym];
+    var btns = $('symptoms').children;
+    for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', String(i === st.sym));
+    var lis = $('strip').children;
+    for (var j = 0; j < lis.length; j++) {
+      var cls = j === c.fail ? 'fail' : j === c.cause ? 'cause' : j < c.fail ? 'ok' : '';
+      lis[j].className = cls;
+      lis[j].setAttribute('aria-label', 'Step ' + (j + 1) + ', ' + STEPS[j].name.replace(/^\d+\.\s*/, '') + ': ' +
+        (cls === 'fail' ? 'fails here' : cls === 'cause' ? 'real cause' : cls === 'ok' ? 'worked' : 'not reached'));
+    }
+    var name = function (n) { return 'step ' + (n + 1) + ' (' + STEPS[n].name.replace(/^\d+\.\s*/, '') + ')'; };
+    $('verdict').textContent = 'Fails at ' + name(c.fail) + (c.cause !== c.fail ? '. The real cause is back at ' + name(c.cause) + '.' : '.');
+    $('see-tag').textContent = c.seeTag;
+    $('see').textContent = c.see;
+    $('see').className = c.plain ? 'plain' : '';
+    $('why').innerHTML = c.why;
+    $('check').innerHTML = c.check.map(function (x) { return '<li>' + x + '</li>'; }).join('');
+    $('show-step').textContent = 'Show step ' + (c.fail + 1) + ' in the flow';
+    $('diag-learn').href = L[c.learn];
+    $('diag-learn').textContent = 'Learn more: ' + LEARN[c.learn] + ' →';
+  }
+
+  // Build controls
+  STEPS.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.name;
+    b.addEventListener('click', function () { go(i, false); });
+    $('steps').appendChild(b);
+    var li = document.createElement('li');
+    li.setAttribute('data-step', i);
+    li.innerHTML = (i + 1) + '<small>' + s.name.replace(/^\d+\.\s*/, '') + '</small>';
+    $('strip').appendChild(li);
+  });
+  CASES.forEach(function (c, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('data-case', c.key); b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = c.label + '<span class="k">' + c.k + '</span>';
+    b.addEventListener('click', function () { st.sym = i; renderCase(); });
+    $('symptoms').appendChild(b);
+  });
+  $('next').addEventListener('click', function () { go((st.step + 1) % STEPS.length, false); });
+  $('prev').addEventListener('click', function () { if (st.step > 0) go(st.step - 1, false); });
+  $('show-step').addEventListener('click', function () {
+    go(CASES[st.sym].fail, true);
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('h-flow').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  });
+
+  buildDiagram();
+  renderStep();
+  renderCase();
+})();
+</script>
+<script type="text/plain" id="learn-prompt">
+I am learning how a sign-in from Microsoft Entra ID to AWS works end to end: Entra ID federated with SAML directly to an IAM SAML identity provider (not IAM Identity Center), then STS, SigV4 and IAM policy evaluation. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is the last page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
+
+Cover exactly these points:
+1. The big picture: Entra ID proves who you are; AWS decides what you can do. Entra ID and AWS never talk to each other directly. The browser carries a signed SAML assertion, and AWS trusts the certificate it was given in advance.
+2. Step 1, Entra sign-in: the user opens My Apps (myapps.microsoft.com), signs in with password and MFA, and Entra ID sets its own session cookie (for example ESTSAUTH) so later clicks need no password. AWS never sees this cookie.
+3. Step 2, the SAML form: clicking the AWS tile is IdP-initiated SAML with the HTTP-POST binding. Entra ID checks the user is assigned to the AWS enterprise app, builds a SAML assertion signed with the app's certificate, and returns an auto-submitting HTML form with a hidden SAMLResponse field (base64 XML) whose action is https://signin.aws.amazon.com/saml.
+4. Step 3, AWS validates: the browser POSTs the form to signin.aws.amazon.com/saml. AWS checks the signature against the certificate in the account's IAM SAML identity provider, plus the audience (https://signin.aws.amazon.com/saml), recipient and time window. The assertion carries the https://aws.amazon.com/SAML/Attributes/Role attribute with one "role ARN,provider ARN" value per AWS role (for example arn:aws:iam::111122223333:role/Developer,arn:aws:iam::111122223333:saml-provider/EntraID), plus RoleSessionName and optionally SessionDuration.
+5. Where the role list comes from: Entra groups (for example AWS-Dev-111122223333) are assigned app roles on the AWS enterprise app, and each app role value is a role ARN,provider ARN pair. Group changes appear only in a new assertion.
+6. Step 4, the role picker: AWS lists every account and role from the Role attribute, and skips the page if there is only one. You pick an AWS account and a role, not a VPC; a VPC is a network inside an account.
+7. Step 5, STS: the sign-in service calls AssumeRoleWithSAML with RoleArn, PrincipalArn and SAMLAssertion. STS checks the role's trust policy (Principal Federated must be that exact saml-provider, action sts:AssumeRoleWithSAML, SAML:aud condition) and returns temporary credentials: an ASIA access key ID, secret key, session token and expiration. The default is 1 hour, up to the role's maximum session duration of at most 12 hours. This call is not SigV4-signed; the assertion is the proof.
+8. Step 6, console session: AWS sets its own console session cookie on aws.amazon.com. It is a second session, separate from the Entra ID one.
+9. Step 7, SigV4: every console click and CLI call is an AWS API request signed with SigV4 using the temporary credentials, with the session token sent as X-Amz-Security-Token.
+10. Step 8, IAM decision: explicit deny anywhere wins, an SCP must allow, then an identity policy or resource policy must allow, otherwise implicit deny.
+11. Troubleshooting, AADSTS50105 ("the signed in user is not assigned to a role for the application"): the user is not assigned to the AWS enterprise app, directly or through a group they are a direct member of (nested groups don't count). It fails in Entra ID before any assertion; the tile is also missing from My Apps.
+12. Troubleshooting, a role is missing from the picker or there are none: the user is not in the Entra group, the group is not assigned that app role, or the role value is wrong. Check by decoding the SAMLResponse from browser dev tools and reading the Role values.
+13. Troubleshooting, "Your request included an invalid SAML response. To logout, click here.": a missing or malformed Role attribute, the signing certificate rotated in Entra ID but not updated in the IAM identity provider ("Response signature invalid"), an expired assertion or clock skew from an old tab, or a wrong audience ("Response does not contain the required audience").
+14. Troubleshooting, "Not authorized to perform sts:AssumeRoleWithSAML" (403 AccessDenied): usually the role's trust policy names a different saml-provider than the Role attribute; also a missing action, a non-matching condition, or a misspelled or missing role.
+15. Troubleshooting, ExpiredToken ("The provided token has expired") or the console asking you to sign in again: the temporary credentials reached their expiration. Click the AWS tile again; longer sessions need both the role's maximum session duration and the SessionDuration attribute raised.
+16. Troubleshooting, "User: arn:aws:sts::...:assumed-role/ReadOnly/alice@example.com is not authorized to perform: s3:PutObject ... because no identity-based policy allows ...": sign-in worked but IAM denied it. Read the "because" phrase to tell which policy type decided (no identity-based policy allows, explicit deny in an identity-based policy, explicit deny in a service control policy, explicit deny in a resource-based policy), and check which role you are in.
+17. Troubleshooting, wrong account or "the VPC isn't there": you picked a different account or role, or are in the wrong region. Check the console account menu and aws sts get-caller-identity, whose Arn reads assumed-role/<role>/<session name>.
+
+Use real examples (HTTP messages, SAML attributes, API responses, error messages) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
+</body>
+</html>

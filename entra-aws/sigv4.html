@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS Signature Version 4 (SigV4)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: the Digest worksheet, grown up. Step through one signed AWS call,
+   then run the real SigV4 algorithm on the bench and watch every stage change,
+   then play AWS and check requests an attacker has tampered with or replayed. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --hash: #5b3fb0; --hash-bg: #ece7fb;
+  --scope: #1d5fbf; --scope-bg: #e3edfc;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --hash: #b9a4ff; --hash-bg: #2a2147;
+    --scope: #8ab8ff; --scope-bg: #172a47;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --hash: #b9a4ff; --hash-bg: #2a2147;
+  --scope: #8ab8ff; --scope-bg: #172a47;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+main > *, section > * { min-width: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+code { overflow-wrap: anywhere; }
+.cred { color: var(--cred); background: var(--cred-bg); padding: 0 .25em; border-radius: 3px; }
+.hash { color: var(--hash); background: var(--hash-bg); padding: 0 .25em; border-radius: 3px; }
+.scope { color: var(--scope); background: var(--scope-bg); padding: 0 .25em; border-radius: 3px; }
+.bad { color: var(--danger); background: var(--danger-bg); padding: 0 .25em; border-radius: 3px; }
+section { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.note { font-size: .88rem; color: var(--muted); }
+
+.diagram { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 520px; height: auto; }
+.node { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+.node-title { font: 600 15px var(--display); fill: var(--ink); }
+.node-sub { font: 400 11px var(--mono); fill: var(--muted); }
+.wire { stroke: var(--ink); stroke-width: 2; }
+.tap { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 4 4; fill: none; }
+.sniff { fill: var(--danger-bg); stroke: var(--danger); stroke-width: 1.5; }
+.sniff-title { font: 600 12px var(--display); fill: var(--danger); }
+.sniff-text { font: 500 12px var(--mono); fill: var(--ink); }
+.pkt rect { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+.pkt.signing rect { fill: var(--cred-bg); stroke: var(--cred); }
+.pkt.hashed rect { fill: var(--hash-bg); stroke: var(--hash); }
+.pkt.ok rect { fill: var(--safe-bg); stroke: var(--safe); }
+.pkt text { font: 600 11px var(--mono); fill: var(--ink); }
+.arrow { fill: var(--muted); font: 500 11px var(--mono); }
+.store { fill: var(--cred-bg); stroke: var(--cred); stroke-width: 1.2; }
+.store-text { font: 500 10px var(--mono); fill: var(--cred); }
+
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps button { font: 500 .85rem var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.steps button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.step-body { display: grid; grid-template-columns: 2fr 3fr; gap: 14px; align-items: start; }
+.step-body p { max-width: 46ch; }
+pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line);
+  font-size: .78rem; line-height: 1.55; overflow-x: auto; white-space: pre; max-width: 100%; }
+pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn, .nav button { font: 600 .9rem var(--body); padding: 9px 16px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn.ghost, .nav button.ghost { background: transparent; color: var(--ink); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn[aria-pressed="true"] { background: var(--cred-bg); color: var(--cred); border-color: var(--cred); }
+.nav button:disabled, .btn:disabled { opacity: .35; cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+
+table.cmp { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.cmp th, .cmp td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.cmp th { font: 600 .8rem var(--display); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.cmp td:first-child { color: var(--muted); font-size: .82rem; width: 22%; }
+.cmp-wrap { overflow-x: auto; padding: 4px 16px; }
+
+.fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fields .wide { grid-column: 1 / -1; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; color: var(--muted); min-width: 0; }
+input, textarea { font: 500 .92rem var(--mono); padding: 8px 10px; border-radius: 8px; width: 100%; min-width: 0;
+  border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+textarea { resize: vertical; min-height: 2.6em; }
+.bench-status { font: 600 .88rem var(--body); padding: 8px 10px; border-radius: 8px; }
+.bench-status.ok { color: var(--safe); background: var(--safe-bg); }
+.bench-status.info { color: var(--scope); background: var(--scope-bg); }
+.bench-status.err { color: var(--danger); background: var(--danger-bg); }
+
+.stage { display: flex; flex-direction: column; gap: 10px; }
+.stage h3 { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.stage h3 .n { font: 600 .75rem var(--mono); color: var(--paper); background: var(--ink); border-radius: 999px; padding: 1px 8px; }
+.lines { display: grid; grid-template-columns: 150px minmax(0, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper); }
+.lines .k, .lines .v { padding: 4px 10px; border-bottom: 1px solid var(--line); }
+.lines .k { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding-top: 6px; }
+.lines .v { font: 500 .8rem var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.9em; }
+.lines .k:nth-last-child(2), .lines .v:last-child { border-bottom: 0; }
+.chain { display: flex; flex-direction: column; gap: 8px; }
+.chain .row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chain .tag { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.chain .val { font: 500 .82rem var(--mono); overflow-wrap: anywhere; }
+.flash { animation: flash 1s ease-out; }
+@keyframes flash { from { box-shadow: inset 0 0 0 100px var(--cred-bg); } to { box-shadow: inset 0 0 0 100px transparent; } }
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); flex-wrap: wrap; }
+.seg button { font: 500 .82rem var(--body); padding: 7px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.lab { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.lab .panel { display: flex; flex-direction: column; gap: 10px; }
+.attacker { border-color: var(--danger); }
+.attacker h3 { color: var(--danger); }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: .88rem; }
+.checks li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
+.checks .d { font: 500 .76rem var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.pill { font: 600 .72rem var(--mono); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.ok { color: var(--safe); background: var(--safe-bg); }
+.pill.bad { color: var(--danger); background: var(--danger-bg); padding: 3px 8px; }
+.pill.info { color: var(--scope); background: var(--scope-bg); }
+.verdict { display: flex; gap: 10px; align-items: start; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+.verdict p { font-size: .92rem; }
+
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--hash); background: var(--hash-bg); }
+.next i { font-style: normal; color: var(--muted); }
+@media (max-width: 720px) {
+  h1 { font-size: 1.7rem; }
+  .step-body, .lab, .facts { grid-template-columns: 1fr; }
+  .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .lines { grid-template-columns: 1fr; }
+  .lines .k { border-bottom: 0; padding-bottom: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .flash { animation: none; } }
+</style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
+</head>
+<body>
+<main>
+  <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Entra ID → AWS</a>
+    <h1>AWS Signature Version 4 (SigV4)</h1>
+    <p class="lede">Every AWS API call is an HTTPS request signed with SigV4: a console click, an <code>aws</code> CLI command, an SDK call. The client uses the <span class="cred mono">secret access key</span> to compute an HMAC <span class="hash mono">signature</span> over the request and a timestamp, and sends only the signature. AWS has the same secret, recomputes the signature, and compares. It is the grown-up version of Digest: prove you know the secret without ever sending it.</p>
+  </header>
+
+  <section aria-labelledby="h-wire">
+    <h2 id="h-wire">On the wire</h2>
+    <div class="panel diagram">
+      <svg viewBox="0 0 720 260" role="img" aria-labelledby="svg-t">
+        <title id="svg-t">An AWS CLI client sending a signed request to AWS, with an eavesdropper tapping the wire</title>
+        <line class="wire" x1="190" y1="110" x2="530" y2="110"/>
+        <path class="tap" d="M360 112 V172"/>
+        <rect class="node" x="30" y="50" width="160" height="120" rx="10"/>
+        <text class="node-title" x="110" y="88" text-anchor="middle">AWS CLI / SDK</text>
+        <text class="node-sub" x="110" y="106" text-anchor="middle">your laptop</text>
+        <rect class="store" x="46" y="120" width="128" height="36" rx="6"/>
+        <text class="store-text" x="110" y="135" text-anchor="middle">has the secret key</text>
+        <text class="store-text" x="110" y="149" text-anchor="middle">(never sent)</text>
+        <rect class="node" x="530" y="50" width="160" height="120" rx="10"/>
+        <text class="node-title" x="610" y="88" text-anchor="middle">AWS</text>
+        <text class="node-sub" x="610" y="106" text-anchor="middle">iam.amazonaws.com</text>
+        <rect class="store" x="546" y="120" width="128" height="36" rx="6"/>
+        <text class="store-text" x="610" y="135" text-anchor="middle">has the same secret</text>
+        <text class="store-text" x="610" y="149" text-anchor="middle">for this key ID</text>
+        <text id="dir" class="arrow" x="360" y="72" text-anchor="middle">request →</text>
+        <g id="pkt" class="pkt" transform="translate(265 0)">
+          <rect x="-82" y="95" width="164" height="30" rx="6"/>
+          <text id="pkt-label" x="0" y="114" text-anchor="middle">GET /?Action=…</text>
+        </g>
+        <rect class="sniff" x="190" y="172" width="340" height="70" rx="8"/>
+        <text class="sniff-title" x="204" y="192">EVEN WITHOUT TLS, A SNIFFER WOULD SEE</text>
+        <text id="sniff-1" class="sniff-text" x="204" y="212"></text>
+        <text id="sniff-2" class="sniff-text" x="204" y="230"></text>
+      </svg>
+    </div>
+    <div class="steps" id="steps" role="group" aria-label="Steps"></div>
+    <div class="panel step-body">
+      <p id="step-text"></p>
+      <pre id="step-msg" aria-label="HTTP message for this step"></pre>
+    </div>
+    <div class="nav">
+      <button type="button" class="ghost" id="prev">Back</button>
+      <button type="button" id="next">Next step</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-cmp">
+    <h2 id="h-cmp">Digest, grown up</h2>
+    <div class="panel cmp-wrap">
+      <table class="cmp">
+        <thead><tr><th scope="col"></th><th scope="col">Digest</th><th scope="col">SigV4</th></tr></thead>
+        <tbody>
+          <tr><td>Proof</td><td>MD5 hash of the password mixed with the nonce</td><td>HMAC-SHA256 signature made with a key derived from the secret</td></tr>
+          <tr><td>Freshness</td><td>Server sends a nonce first: an extra round trip</td><td>No round trip. The client signs a timestamp (<code>X-Amz-Date</code>) and AWS rejects requests too far from its clock. S3 documents the window as 15 minutes.</td></tr>
+          <tr><td>What is covered</td><td>Method and URI only</td><td>Method, path, query string, the signed headers and a hash of the body</td></tr>
+          <tr><td>Replay</td><td>A used nonce is refused</td><td>The same bytes work again until the window closes. TLS is what stops anyone capturing them.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-bench">
+    <h2 id="h-bench">Sign a request yourself</h2>
+    <p class="note">This runs the real SigV4 algorithm in your browser with WebCrypto (HMAC-SHA256 and SHA-256). Nothing is sent anywhere. It starts on the IAM <code>ListUsers</code> example from the AWS documentation, so the signature should match AWS's published one. Edit anything and watch each stage change.</p>
+    <div class="panel" style="display:flex;flex-direction:column;gap:12px">
+      <div class="fields">
+        <label for="f-method">Method<input id="f-method" value="GET" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-path">Path<input id="f-path" value="/" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-host">Host<input id="f-host" value="iam.amazonaws.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-query" class="wide">Query string<input id="f-query" value="Action=ListUsers&amp;Version=2010-05-08" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-ctype" class="wide">Content-Type header<input id="f-ctype" value="application/x-www-form-urlencoded; charset=utf-8" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-date">X-Amz-Date (UTC)<input id="f-date" value="20150830T123600Z" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-region">Region<input id="f-region" value="us-east-1" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-service">Service<input id="f-service" value="iam" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-akid">Access key ID (sent)<input id="f-akid" value="AKIDEXAMPLE" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-secret" class="wide" style="grid-column:span 2">Secret access key (never sent, example only)<input id="f-secret" value="wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label for="f-payload" class="wide">Body (payload)<textarea id="f-payload" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="empty, like most GET requests"></textarea></label>
+        <label for="f-token" class="wide" id="token-wrap" hidden>Session token (from STS, sent as X-Amz-Security-Token)<input id="f-token" value="IQoJb3JpZ2luX2VjEXAMPLE/SESSION+TOKEN/FROM/STS/AssumeRoleWithSAML/EXAMPLE==" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      </div>
+      <div class="nav">
+        <button type="button" class="btn ghost" id="b-token" aria-pressed="false">Use STS temporary credentials</button>
+        <button type="button" class="btn ghost" id="b-reset">Reset to the AWS example</button>
+      </div>
+      <div class="bench-status info" id="bench-status" aria-live="polite">Signing…</div>
+    </div>
+
+    <div class="panel stage">
+      <h3><span class="n">1</span> Canonical request</h3>
+      <p class="note">One exact text form of the request, so both sides hash the same bytes. Query parameters are URI-encoded and sorted. Header names are lowercased, values trimmed, and the list sorted. Each header line ends with a newline, which is why a blank line follows them.</p>
+      <div class="lines" id="cr-lines"></div>
+      <div class="chain"><div class="row"><span class="tag">hex(SHA256(canonical request))</span><span class="val"><span class="hash" id="cr-hash"></span></span></div></div>
+    </div>
+
+    <div class="panel stage">
+      <h3><span class="n">2</span> String to sign</h3>
+      <p class="note">The algorithm, the timestamp, the <span class="scope">credential scope</span> and the hash from step 1, joined by newlines.</p>
+      <div class="lines" id="sts-lines"></div>
+    </div>
+
+    <div class="panel stage">
+      <h3><span class="n">3</span> Signing key</h3>
+      <p class="note">The secret is never used directly. Four HMACs narrow it to a key that works only for this date, region and service.</p>
+      <div class="chain">
+        <div class="row"><span class="tag">kSecret = "AWS4" + secret access key</span><span class="val"><span class="cred" id="k-secret"></span></span></div>
+        <div class="row"><span class="tag">kDate = HMAC(kSecret, <span id="t-date"></span>)</span><span class="val" id="k-date"></span></div>
+        <div class="row"><span class="tag">kRegion = HMAC(kDate, <span id="t-region"></span>)</span><span class="val" id="k-region"></span></div>
+        <div class="row"><span class="tag">kService = HMAC(kRegion, <span id="t-service"></span>)</span><span class="val" id="k-service"></span></div>
+        <div class="row"><span class="tag">kSigning = HMAC(kService, "aws4_request")</span><span class="val"><span class="cred" id="k-signing"></span></span></div>
+      </div>
+      <p class="note" id="k-note"></p>
+    </div>
+
+    <div class="panel stage">
+      <h3><span class="n">4</span> Signature and the signed request</h3>
+      <div class="chain"><div class="row"><span class="tag">signature = hex(HMAC(kSigning, string to sign))</span><span class="val"><span class="hash" id="sig"></span></span></div></div>
+      <pre class="wrap" id="signed-req" aria-label="The signed HTTP request"></pre>
+      <p class="note">Only the access key ID, the scope and the signature travel. AWS uses the key ID to find the secret, then repeats steps 1 to 4 on the request it received.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-lab">
+    <h2 id="h-lab">Tamper, replay, expire: you are AWS</h2>
+    <p class="note">The client signs an S3 <code>ListObjectsV2</code> call with temporary STS credentials. Pick what happens to the request on the way, and AWS checks it the way S3 does. Every signature here is computed for real.</p>
+    <div class="seg" role="group" aria-label="What happens to the request" id="scen"></div>
+    <div class="lab">
+      <div class="panel attacker">
+        <h3>The request AWS received</h3>
+        <span class="note" id="scen-desc"></span>
+        <pre class="wrap" id="lab-req" aria-label="Request as received by AWS"></pre>
+      </div>
+      <div class="panel">
+        <h3>What AWS checks</h3>
+        <span class="note" id="aws-clock"></span>
+        <ul class="checks" id="checks"></ul>
+        <pre class="wrap" id="lab-resp" aria-label="AWS response"></pre>
+      </div>
+    </div>
+    <div class="verdict" id="verdict" aria-live="polite"></div>
+    <p class="note">The window and the error code depend on the service. S3 documents 15 minutes and answers <code>RequestTimeTooSkewed</code>. Services such as STS and IAM answer <code>SignatureDoesNotMatch</code> with a message like <code>Signature expired: 20150830T123600Z is now earlier than 20150830T124100Z (20150830T125600Z - 15 min.)</code>, and the IAM guide warns that most requests should reach AWS within 5 minutes of their timestamp. Keep your clock synced.</p>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>The secret never travels</h3><p>Only the access key ID, the credential scope and the signature are sent. AWS looks up the same secret and recomputes the signature itself.</p></div>
+      <div class="panel"><h3>It covers the request and the time</h3><p>Change any signed byte and AWS answers <code>403 SignatureDoesNotMatch</code>. The timestamp caps replay to a short window, and temporary credentials also need a live session token.</p></div>
+      <div class="panel"><h3>Scoped keys, signed for you</h3><p>The derived signing key only works for one date, region and service, so leaking it is far less bad than leaking the secret. The console, CLI and SDKs do all of this automatically.</p></div>
+    </div>
+    <div class="next" aria-label="Where SigV4 sits in the learning path">
+      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span><i>→</i><span>SAML</span><i>→</i><span>STS + roles</span><i>→</i><span class="here">SigV4</span><i>→</i><span>IAM policy</span><i>→</i><span>Entra ID → AWS</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var te = new TextEncoder();
+  var KNOWN = '5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7';
+  var DEMO_TOKEN = 'IQoJb3JpZ2luX2VjEXAMPLE/SESSION+TOKEN/FROM/STS/AssumeRoleWithSAML/EXAMPLE==';
+
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function clip(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+  // ---------- SigV4, following the AWS documentation ----------
+  function hex(buf) {
+    var b = new Uint8Array(buf), s = '';
+    for (var i = 0; i < b.length; i++) s += ('0' + b[i].toString(16)).slice(-2);
+    return s;
+  }
+  function sha256(str) { return crypto.subtle.digest('SHA-256', te.encode(str)).then(hex); }
+  function hmac(key, msg) {
+    var raw = typeof key === 'string' ? te.encode(key) : key;
+    return crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+      .then(function (k) { return crypto.subtle.sign('HMAC', k, te.encode(msg)); });
+  }
+  // AWS UriEncode: keep A-Z a-z 0-9 - _ . ~, percent-encode everything else as UTF-8 with uppercase hex.
+  function uriEncode(s) {
+    var out;
+    try { out = encodeURIComponent(s); } catch (e) { out = encodeURIComponent(s.replace(/[\uD800-\uDFFF]/g, '�')); }
+    return out.replace(/[!'()*]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); });
+  }
+  function safeDecode(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+  function encodePath(path, times) {
+    if (!path) path = '/';
+    if (path.charAt(0) !== '/') path = '/' + path;
+    return path.split('/').map(function (seg) {
+      var v = safeDecode(seg);
+      for (var i = 0; i < times; i++) v = uriEncode(v);
+      return v;
+    }).join('/');
+  }
+  function canonicalQuery(q) {
+    q = (q || '').replace(/^\?/, '');
+    if (!q) return '';
+    return q.split('&').filter(Boolean).map(function (p) {
+      var i = p.indexOf('='), k = i < 0 ? p : p.slice(0, i), v = i < 0 ? '' : p.slice(i + 1);
+      return [uriEncode(safeDecode(k)), uriEncode(safeDecode(v))];
+    }).sort(function (a, b) {
+      return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0;
+    }).map(function (kv) { return kv[0] + '=' + kv[1]; }).join('&');
+  }
+  var PRETTY = { 'host': 'Host', 'content-type': 'Content-Type', 'x-amz-date': 'X-Amz-Date',
+    'x-amz-security-token': 'X-Amz-Security-Token', 'x-amz-content-sha256': 'X-Amz-Content-Sha256' };
+
+  // r: { method, host, path, query, contentType, payload, amzDate, region, service, akid, secret, token }
+  function sign(r) {
+    var o = { date: r.amzDate.slice(0, 8) };
+    return sha256(r.payload || '').then(function (ph) {
+      o.payloadHash = ph;
+      var hs = [['host', r.host]];
+      if (r.contentType) hs.push(['content-type', r.contentType]);
+      if (r.service === 's3') hs.push(['x-amz-content-sha256', ph]);
+      hs.push(['x-amz-date', r.amzDate]);
+      if (r.token) hs.push(['x-amz-security-token', r.token]);
+      o.headers = hs;
+      var canon = hs.map(function (h) { return [h[0].toLowerCase(), String(h[1]).trim().replace(/ +/g, ' ')]; })
+        .sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
+      o.canonHeaders = canon.map(function (h) { return h[0] + ':' + h[1]; });
+      o.signedHeaders = canon.map(function (h) { return h[0]; }).join(';');
+      // S3 encodes each path segment once; every other service encodes it twice.
+      o.canonUri = encodePath(r.path, r.service === 's3' ? 1 : 2);
+      o.canonQuery = canonicalQuery(r.query);
+      o.canonical = [r.method, o.canonUri, o.canonQuery, o.canonHeaders.join('\n') + '\n', o.signedHeaders, ph].join('\n');
+      return sha256(o.canonical);
+    }).then(function (crh) {
+      o.crHash = crh;
+      o.scope = o.date + '/' + r.region + '/' + r.service + '/aws4_request';
+      o.stringToSign = ['AWS4-HMAC-SHA256', r.amzDate, o.scope, crh].join('\n');
+      return hmac('AWS4' + r.secret, o.date);
+    }).then(function (k) { o.kDate = hex(k); return hmac(k, r.region); })
+      .then(function (k) { o.kRegion = hex(k); return hmac(k, r.service); })
+      .then(function (k) { o.kService = hex(k); return hmac(k, 'aws4_request'); })
+      .then(function (k) { o.kSigning = hex(k); return hmac(k, o.stringToSign); })
+      .then(function (s) {
+        o.signature = hex(s);
+        o.credential = r.akid + '/' + o.scope;
+        o.auth = 'AWS4-HMAC-SHA256 Credential=' + o.credential + ', SignedHeaders=' + o.signedHeaders + ', Signature=' + o.signature;
+        return o;
+      });
+  }
+  window.__sigv4 = sign;
+
+  // The HTTP request as it goes on the wire, with optional highlight spans.
+  function wire(r, o, mark) {
+    mark = mark || {};
+    var q = (r.query || '').replace(/^\?/, '');
+    var line = esc(r.method) + ' ' + esc(encodePath(r.path, 1)) + (q ? '?' + (mark.query ? '<span class="bad">' + esc(q) + '</span>' : esc(q)) : '') + ' HTTP/1.1';
+    var lines = [line];
+    o.headers.forEach(function (h) {
+      var v = esc(h[1]);
+      if (h[0] === 'host' && mark.host) v = '<span class="bad">' + v + '</span>';
+      if (h[0] === 'x-amz-date' && mark.date) v = '<span class="bad">' + v + '</span>';
+      if (h[0] === 'x-amz-security-token') v = '<span class="' + (mark.token ? 'bad' : 'scope') + '">' + v + '</span>';
+      lines.push((PRETTY[h[0]] || h[0]) + ': ' + v);
+    });
+    var scope = '<span class="' + (mark.region ? 'bad' : 'scope') + '">' + esc(o.scope) + '</span>';
+    lines.push('Authorization: AWS4-HMAC-SHA256\n  Credential=' + esc(r.akid) + '/' + scope + ',\n  SignedHeaders=' + esc(o.signedHeaders) +
+      ',\n  Signature=<span class="hash">' + o.signature + '</span>');
+    return lines.join('\n') + (r.payload ? '\n\n' + esc(r.payload) : '');
+  }
+
+  // ---------- On the wire ----------
+  var DOC = { method: 'GET', host: 'iam.amazonaws.com', path: '/', query: 'Action=ListUsers&Version=2010-05-08',
+    contentType: 'application/x-www-form-urlencoded; charset=utf-8', payload: '', amzDate: '20150830T123600Z',
+    region: 'us-east-1', service: 'iam', akid: 'AKIDEXAMPLE', secret: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY', token: '' };
+  var DOC_STS = Object.assign({}, DOC, { akid: 'ASIAIOSFODNN7EXAMPLE', token: DEMO_TOKEN });
+  var W = { doc: null, sts: null, step: 0 };
+
+  function unsigned(r, o) {
+    return esc(r.method) + ' /?' + esc(r.query) + ' HTTP/1.1\n' + o.headers.map(function (h) { return PRETTY[h[0]] + ': ' + esc(h[1]); }).join('\n') +
+      '\n\n<span class="cred">secret access key: wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY</span>\n(used here to sign, stays on this machine)';
+  }
+  var steps = [
+    { name: '1. Sign locally', at: 'client', cls: 'signing', label: function () { return 'signing…'; },
+      text: 'The CLI builds the request it wants to send. Before sending, it adds X-Amz-Date and computes a signature over the request with the secret key. All of this happens on your machine.',
+      msg: function () { return unsigned(DOC, W.doc); },
+      seen: function () { return ['nothing yet', 'the secret key never leaves the laptop']; } },
+    { name: '2. Send', at: 'right', cls: 'hashed', label: function () { return 'Authorization: AWS4…'; },
+      text: 'The signed request goes out over HTTPS. The Authorization header carries the access key ID, the credential scope (date, region, service), the list of signed headers and the signature. No secret.',
+      msg: function () { return wire(DOC, W.doc); },
+      seen: function () { return ['AKIDEXAMPLE/20150830/us-east-1/iam', 'Signature=' + clip(W.doc.signature, 26) + ' (no secret)']; } },
+    { name: '3. AWS checks', at: 'server', cls: 'hashed', label: function () { return 'recompute + compare'; },
+      text: 'There is no challenge round trip. AWS uses the key ID to find the secret, checks X-Amz-Date is within the allowed window of its own clock, rebuilds the canonical request from what it received, derives the same signing key and recomputes the signature.',
+      msg: function () {
+        return 'AWS, on receiving the request:\n' +
+          '1. Credential=AKIDEXAMPLE → look up its secret key\n' +
+          '2. X-Amz-Date 20150830T123600Z → within the window? yes\n' +
+          '3. rebuild canonical request from the bytes received\n' +
+          '4. derive kSigning for <span class="scope">20150830/us-east-1/iam</span>\n' +
+          '5. recompute: <span class="hash">' + W.doc.signature + '</span>\n' +
+          '   provided:  <span class="hash">' + W.doc.signature + '</span>\n' +
+          '   match → authenticated as the key owner\n' +
+          '6. then IAM policy decides if ListUsers is allowed';
+      },
+      seen: function () { return ['(AWS is checking)', 'nothing new on the wire']; } },
+    { name: '4. 200 OK', at: 'left', cls: 'ok', label: function () { return '200 OK'; },
+      text: 'The signatures match, so AWS knows the caller holds the secret for AKIDEXAMPLE and that nobody changed the signed parts. Authorization (is this caller allowed to ListUsers?) is a separate step: IAM policy evaluation, the next page.',
+      msg: function () { return 'HTTP/1.1 200 OK\nContent-Type: text/xml\n\n&lt;ListUsersResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"&gt;\n  &lt;ListUsersResult&gt;\n    &lt;Users&gt;\n      &lt;member&gt;&lt;UserName&gt;example-user&lt;/UserName&gt; ...\n      &lt;Arn&gt;arn:aws:iam::111122223333:user/example-user&lt;/Arn&gt;'; },
+      seen: function () { return ['200 OK and the user list', '(TLS hides it in real life)']; } },
+    { name: '5. With STS credentials', at: 'right', cls: 'hashed', label: function () { return 'ASIA… + token'; },
+      text: 'With temporary credentials from STS the key ID starts with ASIA and the request also carries the session token in X-Amz-Security-Token. Here it is in the signed headers, so it is covered by the signature too. AWS checks the token is still valid.',
+      msg: function () { return wire(DOC_STS, W.sts); },
+      seen: function () { return ['ASIAIOSFODNN7EXAMPLE + session token', 'Signature=' + clip(W.sts.signature, 26)]; } }
+  ];
+
+  var raf = 0, pos = 265;
+  function movePacket(at, animate) {
+    var to = at === 'client' ? 265 : at === 'server' ? 455 : at === 'right' ? 455 : 265;
+    var from = at === 'right' ? 265 : at === 'left' ? 455 : pos, pkt = $('pkt');
+    cancelAnimationFrame(raf);
+    pos = to;
+    if (!animate || reduce || from === to) { pkt.setAttribute('transform', 'translate(' + to + ' 0)'); return; }
+    var t0 = null;
+    function frame(t) {
+      if (t0 === null) t0 = t;
+      var p = Math.min(1, (t - t0) / 800), e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      pkt.setAttribute('transform', 'translate(' + (from + (to - from) * e) + ' 0)');
+      if (p < 1) raf = requestAnimationFrame(frame);
+    }
+    raf = requestAnimationFrame(frame);
+  }
+  function renderWire(animate) {
+    if (!W.doc) return;
+    var s = steps[W.step], seen = s.seen();
+    $('dir').textContent = s.at === 'left' ? '← response' : s.at === 'right' ? 'request →' : '';
+    $('pkt').setAttribute('class', 'pkt ' + s.cls);
+    $('pkt-label').textContent = s.label();
+    $('sniff-1').textContent = clip(seen[0], 44);
+    $('sniff-2').textContent = clip(seen[1], 44);
+    movePacket(s.at, animate);
+    $('step-text').textContent = s.text;
+    $('step-msg').innerHTML = s.msg();
+    var btns = $('steps').children;
+    for (var i = 0; i < btns.length; i++) {
+      if (i === W.step) btns[i].setAttribute('aria-current', 'step'); else btns[i].removeAttribute('aria-current');
+    }
+    $('prev').disabled = W.step === 0;
+    $('next').textContent = W.step === steps.length - 1 ? 'Start over' : 'Next step';
+  }
+  steps.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.name;
+    b.addEventListener('click', function () { W.step = i; renderWire(true); });
+    $('steps').appendChild(b);
+  });
+  $('next').addEventListener('click', function () { W.step = (W.step + 1) % steps.length; renderWire(true); });
+  $('prev').addEventListener('click', function () { if (W.step > 0) { W.step--; renderWire(true); } });
+
+  // ---------- Bench ----------
+  var FIELDS = { method: 'f-method', path: 'f-path', host: 'f-host', query: 'f-query', contentType: 'f-ctype',
+    amzDate: 'f-date', region: 'f-region', service: 'f-service', akid: 'f-akid', secret: 'f-secret', payload: 'f-payload', token: 'f-token' };
+  var useToken = false, seq = 0, prev = {};
+
+  function setHTML(el, html) {
+    if (el.innerHTML === html) return;
+    var changed = prev[el.id] !== undefined;
+    el.innerHTML = html;
+    prev[el.id] = true;
+    if (changed && !reduce) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  }
+  function lines(id, rows) {
+    var box = $(id), cells = box.children, html;
+    if (cells.length !== rows.length * 2) {
+      box.innerHTML = rows.map(function (r, i) { return '<div class="k">' + esc(r[0]) + '</div><div class="v" id="' + id + '-' + i + '"></div>'; }).join('');
+    } else {
+      for (var j = 0; j < rows.length; j++) cells[j * 2].textContent = rows[j][0];
+    }
+    rows.forEach(function (r, i) {
+      html = r[1] === '' ? '<span style="color:var(--muted)">(empty)</span>' : (r[2] ? '<span class="' + r[2] + '">' + esc(r[1]) + '</span>' : esc(r[1]));
+      setHTML($(id + '-' + i), html);
+    });
+  }
+  function readBench() {
+    var r = {};
+    for (var k in FIELDS) r[k] = $(FIELDS[k]).value;
+    r.method = r.method.trim().toUpperCase() || 'GET';
+    r.region = r.region.trim(); r.service = r.service.trim(); r.host = r.host.trim(); r.akid = r.akid.trim();
+    r.amzDate = r.amzDate.trim();
+    if (!useToken) r.token = '';
+    return r;
+  }
+  function renderBench() {
+    var r = readBench(), my = ++seq, st = $('bench-status');
+    if (!/^\d{8}T\d{6}Z$/.test(r.amzDate)) {
+      st.className = 'bench-status err';
+      st.textContent = 'X-Amz-Date must look like 20150830T123600Z (UTC, basic ISO 8601). AWS would reject this request.';
+      return Promise.resolve();
+    }
+    if (!r.secret) { st.className = 'bench-status err'; st.textContent = 'Enter a (fake) secret access key to sign with.'; return Promise.resolve(); }
+    return sign(r).then(function (o) {
+      if (my !== seq) return;
+      var cr = [['method', r.method], ['canonical URI', o.canonUri], ['canonical query', o.canonQuery]];
+      o.canonHeaders.forEach(function (h) { cr.push(['header', h]); });
+      cr.push(['(blank line)', ' '], ['signed headers', o.signedHeaders], ['hex(SHA256(body))', o.payloadHash, 'hash']);
+      lines('cr-lines', cr);
+      setHTML($('cr-hash'), o.crHash);
+      lines('sts-lines', [['algorithm', 'AWS4-HMAC-SHA256'], ['X-Amz-Date', r.amzDate], ['credential scope', o.scope, 'scope'], ['canonical request hash', o.crHash, 'hash']]);
+      $('k-secret').textContent = 'AWS4' + r.secret;
+      $('t-date').textContent = '"' + o.date + '"';
+      $('t-region').textContent = '"' + r.region + '"';
+      $('t-service').textContent = '"' + r.service + '"';
+      setHTML($('k-date'), o.kDate);
+      setHTML($('k-region'), o.kRegion);
+      setHTML($('k-service'), o.kService);
+      setHTML($('k-signing'), o.kSigning);
+      $('k-note').innerHTML = 'Leak kSigning and an attacker can sign only <span class="scope">' + esc(o.scope) + '</span> requests: that one UTC day, that region, that service. Leak the secret and they can sign anything, anywhere, until it is rotated.';
+      setHTML($('sig'), o.signature);
+      $('signed-req').innerHTML = wire(r, o);
+      if (o.signature === KNOWN) {
+        st.className = 'bench-status ok';
+        st.textContent = 'Signature matches the AWS documentation example: ' + KNOWN.slice(0, 16) + '… Now change something.';
+      } else {
+        st.className = 'bench-status info';
+        st.textContent = 'New signature ' + o.signature.slice(0, 16) + '… Every change to a signed part changes it completely.';
+      }
+      document.body.setAttribute('data-sig', o.signature);
+    });
+  }
+  window.__renderBench = renderBench;
+  for (var k in FIELDS) $(FIELDS[k]).addEventListener('input', function () { renderBench(); });
+  $('b-token').addEventListener('click', function () {
+    useToken = !useToken;
+    this.setAttribute('aria-pressed', String(useToken));
+    $('token-wrap').hidden = !useToken;
+    var ak = $('f-akid');
+    if (useToken && ak.value === 'AKIDEXAMPLE') ak.value = 'ASIAIOSFODNN7EXAMPLE';
+    if (!useToken && ak.value === 'ASIAIOSFODNN7EXAMPLE') ak.value = 'AKIDEXAMPLE';
+    renderBench();
+  });
+  $('b-reset').addEventListener('click', function () {
+    for (var k in FIELDS) if (k !== 'token') $(FIELDS[k]).value = DOC[k];
+    $('f-token').value = DEMO_TOKEN;
+    useToken = false;
+    $('b-token').setAttribute('aria-pressed', 'false');
+    $('token-wrap').hidden = true;
+    renderBench();
+  });
+
+  // ---------- Tamper / replay lab (S3 rules) ----------
+  var BUCKET_REGION = 'us-east-1', SKEW_MIN = 15;
+  var S3 = { method: 'GET', host: 'example-reports-bucket.s3.us-east-1.amazonaws.com', path: '/', query: 'list-type=2',
+    contentType: '', payload: '', amzDate: '20150830T123600Z', region: 'us-east-1', service: 's3',
+    akid: 'ASIAIOSFODNN7EXAMPLE', secret: DOC.secret, token: DEMO_TOKEN };
+  var TOKEN_EXPIRES = '20150830T133600Z';
+  function t2ms(t) { return Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8), +t.slice(9, 11), +t.slice(11, 13), +t.slice(13, 15)); }
+  function ms2t(ms) { return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''); }
+  function plusMin(t, m) { return ms2t(t2ms(t) + m * 60000); }
+
+  var SCEN = [
+    { id: 'ok', name: 'Untouched', desc: 'Exactly what the client signed, arriving 2 seconds later.', clock: 2 / 60 },
+    { id: 'bucket', name: 'Change the bucket', desc: 'Someone in the middle points the signed request at a different bucket.', clock: 0.05,
+      recv: { host: 'example-payroll-bucket.s3.us-east-1.amazonaws.com' }, mark: { host: true } },
+    { id: 'param', name: 'Add a parameter', desc: 'Someone adds prefix=payroll/ to the query string.', clock: 0.05,
+      recv: { query: 'list-type=2&prefix=payroll/' }, mark: { query: true } },
+    { id: 'replay10', name: 'Replay after 10 min', desc: 'An attacker captured the exact bytes and resends them 10 minutes later.', clock: 10 },
+    { id: 'replay20', name: 'Replay after 20 min', desc: 'The same captured bytes, resent 20 minutes later.', clock: 20, mark: { date: true } },
+    { id: 'token', name: 'Expired token', desc: 'Correctly signed, but with STS credentials whose session token has already expired.', clock: 0.05,
+      expires: '20150830T123000Z', mark: { token: true } },
+    { id: 'region', name: 'Wrong region', desc: 'The client signed for eu-west-1, but the bucket lives in us-east-1.', clock: 0.05,
+      sent: { region: 'eu-west-1' }, mark: { region: true } }
+  ];
+  var cur = 'ok', labSeq = 0;
+
+  function s3err(status, code, msg, extra) {
+    return 'HTTP/1.1 ' + status + '\nContent-Type: application/xml\n\n&lt;Error&gt;\n  &lt;Code&gt;<span class="bad">' + code + '</span>&lt;/Code&gt;\n  &lt;Message&gt;' + esc(msg) + '&lt;/Message&gt;' +
+      (extra || '') + '\n&lt;/Error&gt;';
+  }
+  function tag(name, v) { return '\n  &lt;' + name + '&gt;' + v + '&lt;/' + name + '&gt;'; }
+
+  function renderLab() {
+    var sc = SCEN.filter(function (s) { return s.id === cur; })[0], my = ++labSeq;
+    var sent = Object.assign({}, S3, sc.sent || {});
+    var segs = $('scen').children;
+    for (var i = 0; i < segs.length; i++) segs[i].setAttribute('aria-pressed', String(segs[i].dataset.id === cur));
+    $('scen-desc').textContent = sc.desc;
+    var clock = plusMin(S3.amzDate, sc.clock), expires = sc.expires || TOKEN_EXPIRES;
+    return sign(sent).then(function (client) {
+      // What arrived: the signed request, maybe modified in flight. The signature header is the client's.
+      var recv = Object.assign({}, sent, sc.recv || {});
+      return sign(recv).then(function (server) {
+        if (my !== labSeq) return;
+        var shown = Object.assign({}, server, { signature: client.signature, scope: client.scope, signedHeaders: client.signedHeaders });
+        $('lab-req').innerHTML = wire(recv, shown, sc.mark);
+        $('aws-clock').textContent = 'AWS clock: ' + clock + '  ·  token expires: ' + expires;
+        var skew = Math.abs(t2ms(clock) - t2ms(recv.amzDate)) / 60000;
+        var c = [
+          { ok: sent.region === BUCKET_REGION, t: 'Scope region matches the bucket\'s region', d: 'scope says ' + sent.region + ', bucket is in ' + BUCKET_REGION },
+          { ok: skew <= SKEW_MIN, t: 'X-Amz-Date within ' + SKEW_MIN + ' min of AWS\'s clock', d: 'off by ' + (skew < 1 ? Math.round(skew * 60) + ' s' : Math.round(skew) + ' min') },
+          { ok: t2ms(clock) < t2ms(expires), t: 'Session token still valid', d: 'expires ' + expires },
+          { ok: server.signature === client.signature, t: 'Recomputed signature equals the one provided',
+            d: 'recomputed ' + server.signature.slice(0, 20) + '…\nprovided   ' + client.signature.slice(0, 20) + '…' }
+        ];
+        $('checks').innerHTML = c.map(function (x) {
+          return '<li><span class="pill ' + (x.ok ? 'ok' : 'bad') + '">' + (x.ok ? 'pass' : 'fail') + '</span><div>' + esc(x.t) +
+            '<div class="d" style="white-space:pre-wrap">' + esc(x.d) + '</div></div></li>';
+        }).join('');
+        var resp, pill, verdict;
+        if (!c[0].ok) {
+          resp = s3err('400 Bad Request', 'AuthorizationHeaderMalformed', "The authorization header is malformed; the region '" + sent.region + "' is wrong; expecting '" + BUCKET_REGION + "'", tag('Region', BUCKET_REGION));
+          pill = '400'; verdict = 'The region is part of the credential scope and of the signing key, so a key derived for eu-west-1 cannot sign for a us-east-1 bucket. S3 says AuthorizationHeaderMalformed and names the right region. Other services reject it too, usually as a signature error.';
+        } else if (!c[1].ok) {
+          resp = s3err('403 Forbidden', 'RequestTimeTooSkewed', 'The difference between the request time and the current time is too large.',
+            tag('RequestTime', recv.amzDate) + tag('ServerTime', new Date(t2ms(clock)).toISOString().replace('.000', '')) + tag('MaxAllowedSkewMilliseconds', '900000'));
+          pill = '403'; verdict = 'The signature is still perfect, but the timestamp it covers is 20 minutes old. S3 allows 15 minutes (900000 ms), so the replay is refused. The attacker cannot fix the date without breaking the signature.';
+        } else if (!c[2].ok) {
+          resp = s3err('400 Bad Request', 'ExpiredToken', 'The provided token has expired.');
+          pill = '400'; verdict = 'Temporary STS credentials have an expiry. Once the session token is past it, even a correctly signed request fails with ExpiredToken. The fix is to get fresh credentials from STS.';
+        } else if (!c[3].ok) {
+          resp = s3err('403 Forbidden', 'SignatureDoesNotMatch', 'The request signature we calculated does not match the signature you provided. Check your key and signing method.',
+            tag('AWSAccessKeyId', S3.akid) + tag('StringToSign', '…') + tag('SignatureProvided', client.signature.slice(0, 16) + '…') + tag('CanonicalRequest', '…'));
+          pill = '403'; verdict = 'AWS rebuilt the canonical request from what it received. One changed byte gives a completely different hash, so the signatures differ. The attacker cannot re-sign without the secret.';
+        } else {
+          resp = 'HTTP/1.1 200 OK\nContent-Type: application/xml\n\n&lt;ListBucketResult&gt;\n  &lt;Name&gt;example-reports-bucket&lt;/Name&gt;\n  &lt;KeyCount&gt;2&lt;/KeyCount&gt;\n  &lt;Contents&gt;&lt;Key&gt;2015/08/summary.csv&lt;/Key&gt;...';
+          pill = '200';
+          verdict = cur === 'replay10'
+            ? 'It worked. SigV4 has no server nonce, so the exact same bytes are accepted again inside the window. That is why every AWS endpoint uses HTTPS: TLS stops anyone capturing the request in the first place.'
+            : 'Every check passes. AWS knows who signed it and that the signed parts are unchanged. Next, IAM policy decides whether this role may list the bucket.';
+        }
+        $('lab-resp').innerHTML = resp;
+        $('verdict').innerHTML = '<span class="pill ' + (pill === '200' ? 'ok' : 'bad') + '">' + pill + '</span><p>' + esc(verdict) + '</p>';
+      });
+    });
+  }
+  window.__renderLab = renderLab;
+  SCEN.forEach(function (s) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.name; b.dataset.id = s.id; b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', function () { cur = s.id; renderLab(); });
+    $('scen').appendChild(b);
+  });
+
+  // ---------- Start ----------
+  if (!(window.crypto && crypto.subtle)) {
+    $('bench-status').className = 'bench-status err';
+    $('bench-status').textContent = 'This browser does not expose WebCrypto here (it needs HTTPS or localhost), so the signatures cannot be computed.';
+    return;
+  }
+  Promise.all([sign(DOC), sign(DOC_STS)]).then(function (r) {
+    W.doc = r[0]; W.sts = r[1];
+    renderWire(false);
+    return Promise.all([renderBench(), renderLab()]);
+  }).then(function () { document.body.setAttribute('data-ready', '1'); });
+})();
+</script>
+<script type="text/plain" id="learn-prompt">
+I am learning AWS Signature Version 4 (SigV4), how every AWS API request is signed. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
+
+Cover exactly these points:
+1. Every AWS API call (console clicks, the AWS CLI, SDKs) is an HTTPS request signed with SigV4. The client uses the secret access key to compute an HMAC-SHA256 signature over the request and a timestamp. The secret is never sent: AWS uses the access key ID to look up the same secret, recomputes the signature and compares.
+2. How it grows up from Digest: there is no server nonce round trip. Instead the signature covers a timestamp (X-Amz-Date) and the request itself (method, path, query string, signed headers and a hash of the body), and AWS rejects requests whose timestamp is too far from its clock. S3 documents the window as 15 minutes; the IAM guide says most requests should arrive within 5 minutes. Inside the window the exact same bytes can be replayed, which is why TLS matters.
+3. What goes on the wire: the X-Amz-Date header and an Authorization header of the form AWS4-HMAC-SHA256 Credential=<access key ID>/<date>/<region>/<service>/aws4_request, SignedHeaders=..., Signature=.... With temporary STS credentials the access key ID starts with ASIA and the request also carries the session token in X-Amz-Security-Token, included in the signed headers.
+4. Step 1, the canonical request: method, canonical URI, canonical query string (URI-encoded and sorted), canonical headers (lowercase names, trimmed values, sorted, each line ending in a newline), the signed headers list, and hex(SHA256(payload)), joined by newlines. Walk me through the AWS documentation IAM ListUsers example.
+5. Step 2, the string to sign: "AWS4-HMAC-SHA256", the X-Amz-Date timestamp, the credential scope (date/region/service/aws4_request) and hex(SHA256(canonical request)), joined by newlines.
+6. Step 3 and 4, the signing key and signature: kDate = HMAC("AWS4" + secret, date), kRegion = HMAC(kDate, region), kService = HMAC(kRegion, service), kSigning = HMAC(kService, "aws4_request"), then signature = hex(HMAC(kSigning, string to sign)). The derived signing key is scoped to one date, region and service, so leaking it is far less bad than leaking the secret.
+7. What failure looks like, using S3's rules: a request changed in flight (a different bucket or an added query parameter) gives 403 SignatureDoesNotMatch because AWS recomputes the signature from what it received; a request replayed outside the window gives 403 RequestTimeTooSkewed (services such as STS and IAM answer SignatureDoesNotMatch with a "Signature expired" message); an expired session token gives ExpiredToken; signing for the wrong region gives 400 AuthorizationHeaderMalformed from S3, and a signature error from most other services.
+8. You never do this by hand: the console, CLI and SDKs sign every request automatically. Authorization (whether the caller is allowed to do the action) is a separate step handled by IAM policy evaluation.
+
+Use real HTTP request examples (headers, canonical request, error responses) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
+</body>
+</html>

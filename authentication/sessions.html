@@ -203,7 +203,7 @@ td.empty { color: var(--muted); font-style: italic; font-family: var(--body); }
       <div class="panel"><h3>State has to be shared</h3><p>Behind a load balancer every server needs the same store, or you need sticky sessions. That cost pushed the industry toward stateless tokens.</p></div>
     </div>
     <div class="next" aria-label="Where sessions sit in the history">
-      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span class="here">Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span>
+      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span class="here">Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span><i>→</i><span>SAML</span><i>→</i><span>STS + roles</span><i>→</i><span>SigV4</span><i>→</i><span>IAM policy</span><i>→</i><span>Entra ID → AWS</span>
     </div>
   </section>
 </main>
@@ -343,7 +343,7 @@ td.empty { color: var(--muted); font-style: italic; font-family: var(--body); }
 })();
 </script>
 <script type="text/plain" id="learn-prompt">
-I am learning session-based authentication with cookies. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC.
+I am learning session-based authentication with cookies. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
 
 Cover exactly these points:
 1. Log in once: the server checks the password one time, writes a session record in its own store, and returns a meaningless random session ID in a cookie (for example Set-Cookie: sid=...; HttpOnly; Secure; SameSite=Lax). After that the browser sends only the cookie, and the server looks the ID up. This is stateful auth: the server remembers you.

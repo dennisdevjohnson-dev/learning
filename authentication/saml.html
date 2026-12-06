@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAML 2.0</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: three parties on a wire diagram, a step-through of the tile click,
+   then a bench that issues, decodes, tampers with and validates a real-looking
+   SAMLResponse entirely in the browser. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --sid: #1d5fbf; --sid-bg: #e3edfc;
+  --hash: #5b3fb0; --hash-bg: #ece7fb;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47; --hash: #b9a4ff; --hash-bg: #2a2147;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47; --hash: #b9a4ff; --hash-bg: #2a2147;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+code { font-size: .88em; overflow-wrap: anywhere; }
+.sid { color: var(--sid); background: var(--sid-bg); padding: 0 .25em; border-radius: 3px; font-family: var(--mono); }
+.cred { color: var(--cred); background: var(--cred-bg); padding: 0 .25em; border-radius: 3px; font-family: var(--mono); }
+.hash { color: var(--hash); background: var(--hash-bg); padding: 0 .25em; border-radius: 3px; font-family: var(--mono); }
+section { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.panel > * + * { margin-top: 8px; }
+.note { font-size: .88rem; color: var(--muted); }
+.tag code { text-transform: none; }
+.tag { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+
+.diagram { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 520px; height: auto; }
+.node { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+.node.on { stroke: var(--sid); stroke-width: 3; }
+.node-title { font: 600 15px var(--display); fill: var(--ink); }
+.node-sub { font: 400 10.5px var(--mono); fill: var(--muted); }
+.wire { stroke: var(--line); stroke-width: 2; }
+.wire.on { stroke: var(--sid); stroke-width: 3; }
+.trust { stroke: var(--hash); stroke-width: 1.5; stroke-dasharray: 5 5; fill: none; }
+.trust-text { font: 500 11px var(--mono); fill: var(--hash); }
+.pkt { font: 600 11px var(--mono); fill: var(--sid); }
+.cap { font: 400 11px var(--body); fill: var(--muted); }
+
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps button { font: 500 .85rem var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.steps button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.step-body { display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; align-items: start; }
+.step-body > * + * { margin-top: 0; }
+pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line);
+  font-size: .76rem; line-height: 1.55; overflow-x: auto; white-space: pre; max-width: 100%; }
+.nav, .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row .label { font-size: .8rem; color: var(--muted); min-width: 92px; }
+.btn, .nav button { font: 600 .88rem var(--body); padding: 8px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn.ghost, .nav button.ghost { background: transparent; color: var(--ink); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn:disabled, .nav button:disabled { opacity: .35; cursor: default; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); flex-wrap: wrap; }
+.seg button { font: 500 .82rem var(--body); padding: 7px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.toggles { display: flex; flex-direction: column; gap: 6px; }
+.toggle { display: flex; gap: 10px; align-items: center; text-align: left; font: 500 .8rem var(--mono); padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--paper); color: var(--muted); cursor: pointer; width: 100%; overflow-wrap: anywhere; }
+.toggle .box { flex: none; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--muted); display: inline-grid; place-items: center; font-size: 11px; }
+.toggle[aria-pressed="true"] { color: var(--ink); border-color: var(--sid); background: var(--sid-bg); }
+.toggle[aria-pressed="true"] .box { border-color: var(--sid); background: var(--sid); color: var(--panel); }
+.toggle[aria-pressed="true"] .box::after { content: "✓"; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+
+.vals { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font: 500 .74rem var(--mono); }
+.vals li { padding: 4px 6px; border-radius: 6px; background: var(--paper); border: 1px solid var(--line); overflow-wrap: anywhere; }
+.vals li.empty { font-family: var(--body); font-style: italic; color: var(--muted); }
+dl.kv { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: .8rem; }
+dl.kv dt { color: var(--muted); }
+dl.kv dd { margin: 0; font-family: var(--mono); font-size: .74rem; overflow-wrap: anywhere; }
+textarea { font: 500 .74rem/1.45 var(--mono); width: 100%; min-height: 6.5em; padding: 8px 10px; border-radius: 8px; resize: vertical;
+  border: 1px solid var(--line); background: var(--paper); color: var(--ink); word-break: break-all; }
+.xml { max-height: 460px; }
+.xml mark { background: transparent; color: inherit; border-radius: 3px; }
+.xml mark.on { background: var(--sid-bg); color: var(--ink); box-shadow: 0 0 0 1px var(--sid); }
+.xml .bad { color: var(--danger); background: var(--danger-bg); font-weight: 600; }
+.explain { font-size: .92rem; }
+.explain p + p { margin-top: 6px; }
+.err { color: var(--danger); font-size: .88rem; }
+
+.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.checks li { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; font-size: .86rem; }
+.checks li span.d { display: block; font: 400 .72rem var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.pill { font: 600 .72rem var(--mono); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.ok { color: var(--safe); background: var(--safe-bg); }
+.pill.bad { color: var(--danger); background: var(--danger-bg); }
+.pill.info { color: var(--sid); background: var(--sid-bg); }
+.awspage { border: 1.5px solid var(--ink); border-radius: 10px; padding: 12px; background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
+.awspage .url { font: 500 .72rem var(--mono); color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 6px; overflow-wrap: anywhere; }
+.awspage.fail { border-color: var(--danger); }
+.awspage.ok { border-color: var(--safe); }
+.awspage fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 6px 10px 8px; }
+.awspage legend { font: 500 .74rem var(--mono); color: var(--muted); padding: 0 4px; }
+.awspage label { display: flex; gap: 8px; align-items: center; font-size: .9rem; padding: 2px 0; }
+.log { display: flex; flex-direction: column; gap: 8px; }
+.entry { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.entry > div { min-width: 0; }
+.entry p { font-size: .9rem; }
+.entry pre { margin: 6px 0 0; font-size: .72rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); padding: 8px; }
+
+.tablewrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .86rem; min-width: 560px; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 .9rem var(--display); }
+td:first-child { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+
+.try { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts .panel > * + * { margin-top: 0; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--hash); background: var(--hash-bg); }
+.next i { font-style: normal; color: var(--muted); }
+@media (max-width: 680px) {
+  h1 { font-size: 1.7rem; }
+  .trio, .two, .step-body, .facts { grid-template-columns: 1fr; }
+}
+</style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
+</head>
+<body>
+<main>
+  <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Authentication</a>
+    <h1>SAML 2.0</h1>
+    <p class="lede">You sign in once at your identity provider. When you open an app, the identity provider hands your browser a <span class="hash">signed XML assertion</span> that says who you are and what you may be. The browser posts it to the app, and the app checks the signature against a certificate it stored ahead of time. This is how a click on the AWS tile in Entra ID My Apps lands you in the AWS console.</p>
+  </header>
+
+  <section aria-labelledby="h-who">
+    <h2 id="h-who">Three parties, one courier</h2>
+    <div class="trio">
+      <div class="panel"><span class="tag">Identity provider (IdP)</span><h3>Entra ID</h3><p class="note">Knows the user, checks the password and MFA, and signs assertions with its private key.</p></div>
+      <div class="panel"><span class="tag">Courier</span><h3>Browser</h3><p class="note">Carries the assertion from the IdP to the app. Entra ID and AWS never talk to each other during sign-in.</p></div>
+      <div class="panel"><span class="tag">Service provider (SP)</span><h3>AWS</h3><p class="note">Receives the assertion at <code>https://signin.aws.amazon.com/saml</code>, verifies it, and signs you in as a role.</p></div>
+    </div>
+    <div class="panel">
+      <h3>Trust is set up ahead of time</h3>
+      <p>An admin downloads Entra's <strong>federation metadata XML</strong> for the AWS app and uploads it to IAM in each AWS account. That creates an <strong>IAM SAML identity provider</strong>, for example <code>arn:aws:iam::111122223333:saml-provider/EntraID</code>. It stores two things that matter: the IdP's entity ID (which must match the assertion's Issuer) and its <span class="hash">signing certificate</span>. The admin also creates roles whose trust policy trusts that provider.</p>
+      <pre aria-label="Part of Entra's federation metadata XML">&lt;EntityDescriptor entityID="https://sts.windows.net/00000000-0000-0000-0000-000000000000/"
+    xmlns="urn:oasis:names:tc:SAML:2.0:metadata"&gt;
+  &lt;IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"&gt;
+    &lt;KeyDescriptor use="signing"&gt;
+      &lt;KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"&gt;
+        &lt;X509Data&gt;&lt;X509Certificate&gt;MIIC8DCCAdigAwIBAgIQ…&lt;/X509Certificate&gt;&lt;/X509Data&gt;
+      &lt;/KeyInfo&gt;
+    &lt;/KeyDescriptor&gt;
+    &lt;SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+        Location="https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/saml2"/&gt;
+  &lt;/IDPSSODescriptor&gt;
+&lt;/EntityDescriptor&gt;</pre>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-wire">
+    <h2 id="h-wire">On the wire: clicking the AWS tile</h2>
+    <p class="note">This is the <strong>IdP-initiated</strong> flow. The user starts at the IdP's portal, so AWS never sends a request first.</p>
+    <div class="panel diagram">
+      <svg viewBox="0 0 720 240" role="img" aria-labelledby="svg-t">
+        <title id="svg-t">Entra ID on the left, the browser in the middle, AWS on the right. Messages only travel between the browser and each side. A dashed line over the top shows the trust set up ahead of time.</title>
+        <path class="trust" d="M95 95 C 95 20, 625 20, 625 95"/>
+        <text class="trust-text" x="360" y="62" text-anchor="middle">set up once, ahead of time: metadata + signing cert</text>
+        <line id="w-L" class="wire" x1="180" y1="135" x2="275" y2="135"/>
+        <line id="w-R" class="wire" x1="445" y1="135" x2="540" y2="135"/>
+        <rect id="n-idp" class="node" x="10" y="95" width="170" height="80" rx="10"/>
+        <text class="node-title" x="95" y="124" text-anchor="middle">Entra ID</text>
+        <text class="node-sub" x="95" y="142" text-anchor="middle">identity provider</text>
+        <text class="node-sub" x="95" y="158" text-anchor="middle">login.microsoftonline.com</text>
+        <rect id="n-br" class="node" x="275" y="95" width="170" height="80" rx="10"/>
+        <text class="node-title" x="360" y="124" text-anchor="middle">Browser</text>
+        <text class="node-sub" x="360" y="142" text-anchor="middle">the courier</text>
+        <text class="node-sub" x="360" y="158" text-anchor="middle">alice@example.com</text>
+        <rect id="n-aws" class="node" x="540" y="95" width="170" height="80" rx="10"/>
+        <text class="node-title" x="625" y="124" text-anchor="middle">AWS</text>
+        <text class="node-sub" x="625" y="142" text-anchor="middle">service provider</text>
+        <text class="node-sub" x="625" y="158" text-anchor="middle">signin.aws.amazon.com</text>
+        <text id="pkt-L" class="pkt" x="227.5" y="156" text-anchor="middle"></text>
+        <text id="pkt-R" class="pkt" x="492.5" y="156" text-anchor="middle"></text>
+        <text class="cap" x="360" y="215" text-anchor="middle">Entra ID and AWS never call each other during sign-in. Everything passes through the browser.</text>
+      </svg>
+    </div>
+    <div class="steps" id="steps" role="group" aria-label="Steps"></div>
+    <div class="panel step-body">
+      <p id="step-text"></p>
+      <pre id="step-msg" aria-label="HTTP message for this step"></pre>
+    </div>
+    <div class="nav">
+      <button type="button" class="ghost" id="prev">Back</button>
+      <button type="button" id="next">Next step</button>
+    </div>
+
+    <div class="panel">
+      <h3>The other flow: SP-initiated</h3>
+      <p>If the user goes to the app first, the app (SP) sends the browser to the IdP with an <code>AuthnRequest</code>. It is deflated, base64-encoded and put in the query string: the <strong>HTTP-Redirect binding</strong>. The answer comes back the same way as above, a POSTed <code>SAMLResponse</code>, carrying <code>InResponseTo</code> with the request's ID so the app can match the two.</p>
+      <pre aria-label="SP-initiated redirect">GET /reports HTTP/1.1
+Host: app.example.com
+
+HTTP/1.1 302 Found
+Location: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/saml2
+  ?SAMLRequest=fZJNb9swDIb%2FiqF7…    (deflate + base64 + URL-encode of the XML below)
+  &amp;RelayState=%2Freports
+
+&lt;samlp:AuthnRequest ID="_r7c1e" Version="2.0" IssueInstant="2026-12-06T15:00:00Z"
+    AssertionConsumerServiceURL="https://app.example.com/saml/acs"&gt;
+  &lt;saml:Issuer&gt;https://app.example.com&lt;/saml:Issuer&gt;
+&lt;/samlp:AuthnRequest&gt;</pre>
+      <p class="note">IdP-initiated (the Entra My Apps tile into AWS) has no AuthnRequest and no InResponseTo. AWS just receives an assertion it never asked for and judges it on its own merits.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-bench">
+    <h2 id="h-bench">The bench: open the assertion</h2>
+    <p class="note">Everything here runs in your browser. The page made an RSA key pair just now to play Entra's signing key, and issues a fresh SAMLResponse whenever you change alice's groups.</p>
+    <div class="two">
+      <div class="panel">
+        <h3>Alice's Entra groups</h3>
+        <p class="note">Each group is assigned an app role on the AWS enterprise app. The app role's value is the <code>role ARN,provider ARN</code> pair that lands in the assertion.</p>
+        <div class="toggles" id="groups" role="group" aria-label="Alice's group membership"></div>
+        <span class="tag">Role attribute values in the next assertion</span>
+        <ul class="vals" id="role-vals"></ul>
+      </div>
+      <div class="panel">
+        <h3>What AWS stored ahead of time</h3>
+        <dl class="kv">
+          <dt>IAM SAML providers</dt><dd>arn:aws:iam::111122223333:saml-provider/EntraID<br>arn:aws:iam::444455556666:saml-provider/EntraID</dd>
+          <dt>Expected Issuer</dt><dd>https://sts.windows.net/00000000-0000-0000-0000-000000000000/</dd>
+          <dt>Signing key</dt><dd id="fp">making key…</dd>
+          <dt>Audience it accepts</dt><dd>https://signin.aws.amazon.com/saml</dd>
+        </dl>
+        <p class="note">Each account has its own provider, both made from the same Entra metadata. A role value must name a provider in the role's own account.</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <label for="b64" class="tag" style="display:block">Form field <code>SAMLResponse</code> as the browser posts it (base64)</label>
+      <textarea id="b64" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="b64-note"></textarea>
+      <div class="row">
+        <button type="button" class="btn" id="decode">Decode base64 → XML</button>
+        <span class="note" id="b64-note">Base64 is encoding, not encryption. Anyone holding this can read it.</span>
+      </div>
+    </div>
+
+    <div class="panel" id="decoded-panel" hidden>
+      <div class="row">
+        <span class="label">Look at</span>
+        <div class="seg" role="group" aria-label="Part of the assertion" id="parts"></div>
+      </div>
+      <div class="explain" id="explain" aria-live="polite"></div>
+      <pre class="xml" id="xml" tabindex="0" aria-label="Decoded SAMLResponse XML"></pre>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-break">
+    <h2 id="h-break">Send it to AWS, then break it</h2>
+    <div class="panel">
+      <div class="row">
+        <span class="label">Browser posts</span>
+        <div class="seg" role="group" aria-label="What gets posted" id="scen"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span class="label">AWS clock</span>
+        <div class="seg" role="group" aria-label="Time at AWS after the assertion was issued" id="clock"></div>
+        <span class="note mono" id="now"></span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button type="button" class="btn" id="post">POST to signin.aws.amazon.com/saml</button>
+        <button type="button" class="btn danger" id="replay">Attacker replays the genuine one</button>
+      </div>
+      <p class="note">The digest here is a simplification: real XML-DSig canonicalizes the XML (exclusive C14N) before hashing, and this page hashes the assertion text as is. The SHA-256 digest and the RSA-SHA256 signature over <code>SignedInfo</code> are real WebCrypto operations.</p>
+    </div>
+    <div class="two">
+      <div class="panel">
+        <h3>What AWS checks</h3>
+        <p class="note">AWS stops at the first failure. All checks are shown here so you can see which ones broke.</p>
+        <ul class="checks" id="checks"></ul>
+      </div>
+      <div class="awspage" id="awspage" aria-live="polite"></div>
+    </div>
+    <h3>What just happened</h3>
+    <div class="log" id="log" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-try">
+    <h2 id="h-try">Try this</h2>
+    <div class="panel">
+      <ol class="try">
+        <li>Decode the response and click through Issuer, Signature, Subject, Conditions and Attributes.</li>
+        <li>POST the genuine one. With two roles, AWS shows the role picker. Turn off a group so only one role is left and post again: AWS goes straight in.</li>
+        <li>Add the 444455556666 group. A second account appears in the picker, from the same sign-in.</li>
+        <li>Post "Admin role added". The digest no longer matches. Then post "Admin + digest redone": the digest matches, but the signature over it fails, because only Entra has the private key.</li>
+        <li>Post "Meant for another app". The signature is valid, but the Audience is wrong, so AWS refuses.</li>
+        <li>Set the clock to +10 min and replay. Too late. Set it to +1 min and replay: the attacker gets in. A signed assertion is a bearer pass inside its window.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-oidc">
+    <h2 id="h-oidc">SAML next to OIDC</h2>
+    <div class="panel tablewrap">
+      <table>
+        <thead><tr><th scope="col"></th><th scope="col">SAML 2.0</th><th scope="col">OpenID Connect</th></tr></thead>
+        <tbody>
+          <tr><td>What the IdP issues</td><td>An XML assertion, signed with XML-DSig</td><td>A JWT ID token, signed as a JWS</td></tr>
+          <tr><td>How it reaches the app</td><td>The browser POSTs it to the app (HTTP-POST binding)</td><td>Redirects carry a one-time code. The app swaps it for tokens in a back-channel call to the token endpoint</td></tr>
+          <tr><td>Trust set up in advance</td><td>Metadata XML with the signing certificate</td><td>Discovery document (<code>/.well-known/openid-configuration</code>) and JWKS public keys</td></tr>
+          <tr><td>Who it is for</td><td><code>&lt;Audience&gt;</code> = the SP's entity ID</td><td><code>aud</code> = the app's client ID</td></tr>
+          <tr><td>Where you meet it</td><td>Enterprise SSO into SaaS apps and AWS consoles</td><td>Modern web and mobile apps, APIs</td></tr>
+        </tbody>
+      </table>
+      <p class="note">Same idea underneath: signed claims about the user, from an IdP the app trusted in advance.</p>
+    </div>
+    <div class="panel">
+      <h3>No user is created in AWS</h3>
+      <p>With Entra federated directly to an IAM SAML provider, there is no user provisioning. AWS has no IAM user for alice. The roles already exist in each account, the assertion names them, and AWS hands out a temporary session for the one she picks. SCIM provisioning is used with IAM Identity Center, which keeps its own copy of users and groups. It is not part of this flow.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>The browser is the courier</h3><p>Entra ID and AWS never talk during sign-in. The only link between them is the signing certificate AWS stored from Entra's metadata.</p></div>
+      <div class="panel"><h3>Signed, but a bearer pass</h3><p>Change one character and the digest breaks, and nobody but the IdP can re-sign. But anyone who posts a genuine assertion inside its window gets in.</p></div>
+      <div class="panel"><h3>Groups pick the roles</h3><p>Group membership decides which <code>role ARN,provider ARN</code> values go in the Role attribute. The roles live in AWS; the assertion only names them.</p></div>
+    </div>
+    <div class="next" aria-label="Where SAML sits in the learning path">
+      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span><i>→</i><span class="here">SAML</span><i>→</i><span>STS + roles</span><i>→</i><span>SigV4</span><i>→</i><span>IAM policy</span><i>→</i><span>Entra ID → AWS</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+  var NS_A = 'urn:oasis:names:tc:SAML:2.0:assertion';
+  var TENANT = '00000000-0000-0000-0000-000000000000';
+  var ISSUER = 'https://sts.windows.net/' + TENANT + '/';
+  var ACS = 'https://signin.aws.amazon.com/saml';
+  var ATTR = 'https://aws.amazon.com/SAML/Attributes/';
+  var PROVIDERS = ['arn:aws:iam::111122223333:saml-provider/EntraID', 'arn:aws:iam::444455556666:saml-provider/EntraID'];
+  var T0 = Date.parse('2026-12-06T15:00:00Z');
+  var MIN = 60000;
+
+  var GROUPS = [
+    { name: 'aws-111122223333-Developer', acct: '111122223333', role: 'Developer', on: true },
+    { name: 'aws-111122223333-ReadOnly', acct: '111122223333', role: 'ReadOnly', on: true },
+    { name: 'aws-444455556666-ReadOnly', acct: '444455556666', role: 'ReadOnly', on: false }
+  ];
+  function pair(acct, role) { return 'arn:aws:iam::' + acct + ':role/' + role + ',arn:aws:iam::' + acct + ':saml-provider/EntraID'; }
+  var ADMIN = pair('111122223333', 'Admin');
+  function roleValues() { return GROUPS.filter(function (g) { return g.on; }).map(function (g) { return pair(g.acct, g.role); }); }
+
+  // ---- encoding and hashing ----
+  function utf8(s) { return new TextEncoder().encode(s); }
+  function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); }
+  function unb64(str) {
+    var bin = atob(String(str).replace(/\s+/g, '')), a = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    return a;
+  }
+  function encode(xml) { return b64(utf8(xml)); }
+  function decode(s) { return new TextDecoder('utf-8', { fatal: true }).decode(unb64(s)); }
+  var subtle = window.crypto && crypto.subtle;
+  async function sha256b64(s) { return b64(new Uint8Array(await subtle.digest('SHA-256', utf8(s)))); }
+
+  function cut(text, open, close, from) {
+    var i = text.indexOf(open, from || 0); if (i < 0) return null;
+    var j = text.indexOf(close, i); if (j < 0) return null;
+    return { start: i, end: j + close.length, text: text.slice(i, j + close.length) };
+  }
+  function assertionOf(xml) { return cut(xml, '<saml:Assertion', '</saml:Assertion>'); }
+  // Enveloped-signature transform: hash the assertion with its own <ds:Signature> removed.
+  // Real XML-DSig would also apply exclusive canonicalization (C14N) first.
+  function digestInput(xml) {
+    var a = assertionOf(xml); if (!a) return null;
+    var sig = cut(a.text, '<ds:Signature', '</ds:Signature>');
+    return sig ? a.text.slice(0, sig.start) + a.text.slice(sig.end) : a.text;
+  }
+  async function digestOf(xml) { var t = digestInput(xml); return t === null ? null : sha256b64(t); }
+
+  // ---- issuing (playing Entra ID) ----
+  var keys = null;
+  function iso(ms) { return new Date(ms).toISOString(); }
+  function attr(name, vals) {
+    return '      <saml:Attribute Name="' + name + '">\n' +
+      vals.map(function (v) { return '        <saml:AttributeValue>' + v + '</saml:AttributeValue>\n'; }).join('') +
+      '      </saml:Attribute>\n';
+  }
+  async function issue(o) {
+    var id = o.id;
+    var pre = '<saml:Assertion xmlns:saml="' + NS_A + '" ID="' + id + '" IssueInstant="' + iso(T0) + '" Version="2.0">\n' +
+      '    <saml:Issuer>' + ISSUER + '</saml:Issuer>\n    ';
+    var post = '\n    <saml:Subject>\n' +
+      '      <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">alice@example.com</saml:NameID>\n' +
+      '      <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">\n' +
+      '        <saml:SubjectConfirmationData NotOnOrAfter="' + iso(T0 + 5 * MIN) + '" Recipient="' + o.recipient + '"/>\n' +
+      '      </saml:SubjectConfirmation>\n' +
+      '    </saml:Subject>\n' +
+      '    <saml:Conditions NotBefore="' + iso(T0 - 5 * MIN) + '" NotOnOrAfter="' + iso(T0 + 60 * MIN) + '">\n' +
+      '      <saml:AudienceRestriction>\n' +
+      '        <saml:Audience>' + o.audience + '</saml:Audience>\n' +
+      '      </saml:AudienceRestriction>\n' +
+      '    </saml:Conditions>\n' +
+      '    <saml:AttributeStatement>\n' +
+      attr(ATTR + 'Role', o.roles) + attr(ATTR + 'RoleSessionName', ['alice@example.com']) + attr(ATTR + 'SessionDuration', ['3600']) +
+      '    </saml:AttributeStatement>\n' +
+      '    <saml:AuthnStatement AuthnInstant="' + iso(T0 - 20 * MIN) + '" SessionIndex="' + id + '">\n' +
+      '      <saml:AuthnContext>\n' +
+      '        <saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef>\n' +
+      '      </saml:AuthnContext>\n' +
+      '    </saml:AuthnStatement>\n' +
+      '  </saml:Assertion>';
+    var digest = await sha256b64(pre + post);
+    var signedInfo = '<ds:SignedInfo>\n' +
+      '        <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>\n' +
+      '        <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>\n' +
+      '        <ds:Reference URI="#' + id + '">\n' +
+      '          <ds:Transforms>\n' +
+      '            <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>\n' +
+      '            <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>\n' +
+      '          </ds:Transforms>\n' +
+      '          <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>\n' +
+      '          <ds:DigestValue>' + digest + '</ds:DigestValue>\n' +
+      '        </ds:Reference>\n' +
+      '      </ds:SignedInfo>';
+    var sv = b64(new Uint8Array(await subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, utf8(signedInfo))));
+    var sig = '<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">\n      ' + signedInfo + '\n' +
+      '      <ds:SignatureValue>' + sv + '</ds:SignatureValue>\n' +
+      '      <ds:KeyInfo>\n        <ds:X509Data>\n          <ds:X509Certificate>MIIC8DCCAdigAwIBAgIQ…</ds:X509Certificate>\n        </ds:X509Data>\n      </ds:KeyInfo>\n' +
+      '    </ds:Signature>';
+    return '<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="' + o.rid + '" Version="2.0" IssueInstant="' + iso(T0) + '" Destination="' + o.recipient + '">\n' +
+      '  <saml:Issuer xmlns:saml="' + NS_A + '">' + ISSUER + '</saml:Issuer>\n' +
+      '  <samlp:Status>\n    <samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>\n  </samlp:Status>\n  ' +
+      pre + sig + post + '\n</samlp:Response>';
+  }
+
+  // The attacker's edits: decode, change text, re-encode. They cannot re-sign.
+  function addAdmin(xml) {
+    var at = xml.indexOf('Name="' + ATTR + 'Role"'); if (at < 0) return xml;
+    var end = xml.indexOf('      </saml:Attribute>', at);
+    return xml.slice(0, end) + '        <saml:AttributeValue>' + ADMIN + '</saml:AttributeValue>\n' + xml.slice(end);
+  }
+  async function redoDigest(xml) {
+    var d = await digestOf(xml);
+    return xml.replace(/<ds:DigestValue>[^<]*<\/ds:DigestValue>/, '<ds:DigestValue>' + d + '</ds:DigestValue>');
+  }
+
+  // ---- validating (playing AWS) ----
+  async function validate(b64str, nowMs) {
+    var checks = [], info = {};
+    function add(name, ok, d) { checks.push({ name: name, ok: ok, d: d }); }
+    var xml;
+    try { xml = decode(b64str); } catch (e) { add('Decode', false, 'not valid base64 / UTF-8'); return { ok: false, checks: checks, info: info }; }
+    var doc = new DOMParser().parseFromString(xml, 'application/xml');
+    var a = assertionOf(xml);
+    var aEl = doc.getElementsByTagNameNS(NS_A, 'Assertion')[0];
+    if (doc.getElementsByTagName('parsererror').length || !a || !aEl) { add('Parse XML', false, 'not a well-formed SAMLResponse with an assertion'); return { ok: false, checks: checks, info: info }; }
+
+    var sig = cut(a.text, '<ds:Signature', '</ds:Signature>');
+    var claimed = sig && /<ds:DigestValue>([^<]*)<\/ds:DigestValue>/.exec(sig.text);
+    var si = sig && cut(sig.text, '<ds:SignedInfo>', '</ds:SignedInfo>');
+    var sv = sig && /<ds:SignatureValue>([^<]*)<\/ds:SignatureValue>/.exec(sig.text);
+    if (!claimed || !si || !sv) { add('Signature present', false, 'no complete <ds:Signature> in the assertion'); }
+    else {
+      var computed = await digestOf(xml);
+      info.claimed = claimed[1]; info.computed = computed;
+      add('Digest matches', computed === claimed[1], 'DigestValue ' + claimed[1].slice(0, 16) + '… vs SHA-256 now ' + computed.slice(0, 16) + '…');
+      var okSig = false;
+      try { okSig = await subtle.verify('RSASSA-PKCS1-v1_5', keys.publicKey, unb64(sv[1]), utf8(si.text)); } catch (e) { okSig = false; }
+      add('SignatureValue verifies', okSig, okSig ? 'RSA-SHA256 over SignedInfo, checked with the stored certificate' : 'SignedInfo was not signed by Entra\'s private key');
+    }
+    function first(el, name) { var n = el.getElementsByTagNameNS(NS_A, name)[0]; return n || null; }
+    var iss = first(aEl, 'Issuer');
+    add('Issuer', !!iss && iss.textContent === ISSUER, iss ? iss.textContent : 'missing');
+    var aud = first(aEl, 'Audience');
+    add('Audience', !!aud && aud.textContent === ACS, aud ? aud.textContent : 'missing');
+    var cond = first(aEl, 'Conditions'), scd = first(aEl, 'SubjectConfirmationData');
+    var nb = cond && Date.parse(cond.getAttribute('NotBefore')), noa = cond && Date.parse(cond.getAttribute('NotOnOrAfter'));
+    var snoa = scd && Date.parse(scd.getAttribute('NotOnOrAfter'));
+    var inTime = !!cond && !!scd && nowMs >= nb && nowMs < noa && nowMs < snoa;
+    var why = !cond || !scd ? 'missing' : nowMs < nb ? 'not valid yet' : nowMs >= snoa && nowMs < noa ? 'past SubjectConfirmationData NotOnOrAfter (' + iso(snoa).slice(11, 16) + 'Z)' :
+      nowMs >= noa ? 'past Conditions NotOnOrAfter (' + iso(noa).slice(11, 16) + 'Z)' : 'now ' + iso(nowMs).slice(11, 16) + 'Z is inside the window';
+    add('Time window', inTime, why);
+    var roles = [];
+    var attrs = aEl.getElementsByTagNameNS(NS_A, 'Attribute');
+    for (var i = 0; i < attrs.length; i++) {
+      var nm = attrs[i].getAttribute('Name'), vals = attrs[i].getElementsByTagNameNS(NS_A, 'AttributeValue');
+      for (var j = 0; j < vals.length; j++) {
+        var v = vals[j].textContent;
+        if (nm === ATTR + 'Role') {
+          var parts = v.split(','), role = parts.filter(function (p) { return /:role\//.test(p); })[0], prov = parts.filter(function (p) { return /:saml-provider\//.test(p); })[0];
+          roles.push({ role: role, prov: prov, known: PROVIDERS.indexOf(prov) >= 0 });
+        }
+        if (nm === ATTR + 'RoleSessionName') info.rsn = v;
+        if (nm === ATTR + 'SessionDuration') info.dur = v;
+      }
+    }
+    var rolesOk = roles.length > 0 && roles.every(function (r) { return r.role && r.known; });
+    add('Role attribute', rolesOk, roles.length ? roles.length + ' value' + (roles.length > 1 ? 's' : '') + (rolesOk ? ', each names a known provider' : ', a provider is unknown') : 'no Role values');
+    info.roles = roles;
+    return { ok: checks.every(function (c) { return c.ok; }), checks: checks, info: info };
+  }
+
+  // ---- state ----
+  var SCEN = [
+    { id: 'genuine', label: 'Genuine' },
+    { id: 'admin', label: 'Admin role added' },
+    { id: 'admin-digest', label: 'Admin + digest redone' },
+    { id: 'audience', label: 'Meant for another app' }
+  ];
+  var CLOCK = [{ m: 1, label: '+1 min' }, { m: 4, label: '+4 min' }, { m: 10, label: '+10 min' }, { m: 120, label: '+2 h' }];
+  var PARTS = [
+    { id: 'issuer', label: 'Issuer', open: '<saml:Issuer', close: '</saml:Issuer>' },
+    { id: 'signature', label: 'Signature', open: '<ds:Signature', close: '</ds:Signature>' },
+    { id: 'subject', label: 'Subject', open: '<saml:Subject>', close: '</saml:Subject>' },
+    { id: 'conditions', label: 'Conditions', open: '<saml:Conditions', close: '</saml:Conditions>' },
+    { id: 'attributes', label: 'Attributes', open: '<saml:AttributeStatement>', close: '</saml:AttributeStatement>' }
+  ];
+  var EXPLAIN = {
+    issuer: '<p><strong>Who made this.</strong> <code>&lt;saml:Issuer&gt;</code> is Entra\'s entity ID for your tenant: <code>https://sts.windows.net/{tenant}/</code>. AWS checks it equals the entity ID in the IAM SAML provider it stored from the metadata.</p>',
+    signature: '<p><strong>Proof it is untouched.</strong> XML-DSig: the <code>Reference URI</code> points at the assertion\'s ID. Entra removes the Signature element, canonicalizes the rest, hashes it with SHA-256, and puts the result in <code>&lt;ds:DigestValue&gt;</code>.</p><p>Then it signs the whole <code>&lt;ds:SignedInfo&gt;</code> block (which contains that digest) with its <strong>private key</strong>, giving <code>&lt;ds:SignatureValue&gt;</code>. AWS verifies it with the certificate it stored ahead of time, not the copy in <code>&lt;ds:KeyInfo&gt;</code>, which anyone could swap.</p>',
+    subject: '<p><strong>Who signed in.</strong> <code>&lt;saml:NameID&gt;</code> is alice@example.com. The <code>bearer</code> SubjectConfirmation means whoever presents this to the <code>Recipient</code> URL before <code>NotOnOrAfter</code> is accepted. In this sample that is 5 minutes after issue.</p>',
+    conditions: '<p><strong>When and for whom.</strong> <code>NotBefore</code> and <code>NotOnOrAfter</code> bound the time it is valid (this sample: 5 minutes before issue to 60 minutes after). <code>&lt;saml:Audience&gt;</code> names the one SP it is for: <code>https://signin.aws.amazon.com/saml</code>. An assertion minted for another app is useless at AWS.</p>',
+    attributes: '<p><strong>What AWS should do.</strong> <code>https://aws.amazon.com/SAML/Attributes/Role</code> has one value per role alice may use, each <code>role ARN,provider ARN</code>. Two or more values give the role picker; one goes straight in.</p><p><code>RoleSessionName</code> becomes the session name, so CloudTrail shows <code>assumed-role/Developer/alice@example.com</code>. Optional <code>SessionDuration</code> is the console session length in seconds (900 to 43200, and no longer than the role\'s maximum).</p>'
+  };
+
+  var st = { step: 0, scen: 'genuine', clock: 1, part: 'issuer', shown: false, genuine: '', genuineXml: '', result: null, who: null, log: [], seq: 0, postSeq: 0 };
+
+  function addLog(kind, pill, text, msg) {
+    st.log.unshift({ kind: kind, pill: pill, text: text, msg: msg || '' });
+    if (st.log.length > 6) st.log.length = 6;
+  }
+
+  async function rebuild() {
+    var my = ++st.seq, roles = roleValues();
+    st.result = null;
+    if (!roles.length) {
+      st.genuine = ''; st.genuineXml = '';
+      if (my === st.seq) { $('b64').value = ''; render(); }
+      return;
+    }
+    var genuineXml = await issue({ id: '_3f2a0c1e-5b7d-4e8a-9c61-0a1b2c3d4e5f', rid: '_8d41b7aa-2c3e-4f50-a1b2-c3d4e5f60718', recipient: ACS, audience: ACS, roles: roles });
+    var xml = genuineXml;
+    if (st.scen === 'admin') xml = addAdmin(genuineXml);
+    if (st.scen === 'admin-digest') xml = await redoDigest(addAdmin(genuineXml));
+    if (st.scen === 'audience') xml = await issue({ id: '_c0ffee12-3456-4789-8abc-def012345678', rid: '_d00dfeed-1234-4567-89ab-cdef01234567', recipient: 'https://app.example.com/saml/acs', audience: 'https://app.example.com/saml', roles: roles });
+    if (my !== st.seq) return;
+    st.genuineXml = genuineXml; st.genuine = encode(genuineXml);
+    $('b64').value = encode(xml);
+    render();
+  }
+
+  async function post(who) {
+    var body = who === 'attacker' ? st.genuine : $('b64').value.trim();
+    var my = ++st.postSeq;
+    st.who = who;
+    if (!body) {
+      st.result = { ok: false, checks: [{ name: 'SAMLResponse', ok: false, d: 'nothing to post' }], info: {} };
+      addLog('bad', '400', roleValues().length ? 'The form field is empty, so AWS has nothing to check.' :
+        'Entra issued no assertion: alice is in none of the groups assigned to the AWS app (Entra shows error AADSTS50105). There is nothing to post.', '');
+      render(); return;
+    }
+    var now = T0 + st.clock * MIN;
+    var r = await validate(body, now);
+    if (my !== st.postSeq) return;
+    st.result = r;
+    var wire = 'POST /saml HTTP/1.1\nHost: signin.aws.amazon.com\nContent-Type: application/x-www-form-urlencoded\n\nSAMLResponse=' + encodeURIComponent(body).slice(0, 40) + '…';
+    var failed = r.checks.filter(function (c) { return !c.ok; }).map(function (c) { return c.name; });
+    if (!r.ok) {
+      addLog(who === 'attacker' ? 'ok' : 'bad', '403', (who === 'attacker' ? 'Attacker replayed alice\'s assertion at ' : 'Posted at ') + 'AWS clock +' + st.clock + ' min. Rejected: ' + failed.join(', ') + '.',
+        wire + '\n\n→ "Your request included an invalid SAML response."');
+    } else {
+      var n = r.info.roles.length;
+      addLog(who === 'attacker' ? 'bad' : 'ok', '200', who === 'attacker'
+        ? 'The replay worked. The signature cannot tell who is posting, so inside the window the attacker is alice. This is why the window is short and the POST rides on HTTPS.'
+        : (n > 1 ? 'All checks passed. AWS shows the role picker with ' + n + ' roles.' : 'All checks passed. Only one role, so AWS skips the picker.'),
+        wire + '\n\n→ 200 OK  ' + (n > 1 ? '(role picker page)' : '(signing in as ' + r.info.roles[0].role.split('/').pop() + ')'));
+    }
+    render();
+  }
+
+  function signIn(roleArn) {
+    var name = roleArn.split('/').pop(), acct = roleArn.split(':')[4];
+    addLog(st.who === 'attacker' ? 'bad' : 'ok', '302', 'AWS calls STS AssumeRoleWithSAML with the assertion, the role ARN and the provider ARN, gets temporary credentials for ' + name + ' in ' + acct + ', and signs the browser in to the console.' + (st.who === 'attacker' ? ' The attacker now has alice\'s console session.' : ''),
+      'POST /saml HTTP/1.1\nHost: signin.aws.amazon.com\n\nSAMLResponse=…&roleIndex=' + encodeURIComponent(roleArn) +
+      '\n\n→ 302 Found\n  Location: https://console.aws.amazon.com/\n  Set-Cookie: (console sign-in cookies)\n\nsession: arn:aws:sts::' + acct + ':assumed-role/' + name + '/' + (st.result.info.rsn || 'alice@example.com'));
+    render();
+  }
+
+  // ---- the step-through ----
+  function shortB64() { return st.genuine ? st.genuine.slice(0, 28) + '…' : 'PHNhbWxwOlJlc3BvbnNl…'; }
+  function pickerHtml() {
+    var r = roleValues();
+    if (!r.length) return '(alice has no groups: Entra issues no assertion, error AADSTS50105)';
+    if (r.length === 1) return '(only one Role value, so AWS skips this page and signs in as ' + r[0].split(',')[0].split('/').pop() + ')';
+    var byAcct = {};
+    r.forEach(function (v) { var arn = v.split(',')[0], a = arn.split(':')[4]; (byAcct[a] = byAcct[a] || []).push(arn); });
+    return 'HTTP/1.1 200 OK\nContent-Type: text/html     (page simplified)\n\n<h1>Select a role:</h1>\n<form method="POST" action="/saml">\n  <input type="hidden" name="SAMLResponse" value="' + shortB64() + '">\n' +
+      Object.keys(byAcct).map(function (a) {
+        return '  Account: ' + a + '\n' + byAcct[a].map(function (arn) { return '  <input type="radio" name="roleIndex" value="' + arn + '"> ' + arn.split('/').pop() + '\n'; }).join('');
+      }).join('') + '  <button>Sign in</button>\n</form>';
+  }
+  var steps = [
+    { name: '1. Already signed in', wire: 'L', label: 'GET →', node: 'br',
+      text: 'Alice signed in to Entra ID earlier with her password and MFA. Her browser holds Entra\'s session cookies, so the My Apps portal (myapps.microsoft.com) shows her tiles without asking again.',
+      msg: function () { return 'GET / HTTP/1.1\nHost: myapps.microsoft.com\n\nHTTP/1.1 200 OK\n(the portal, with an AWS tile)'; } },
+    { name: '2. Click the tile', wire: 'L', label: 'tile →', node: 'idp',
+      text: 'The tile sends the browser to Entra\'s sign-in service for the AWS app. AWS never asked for this, so there is no AuthnRequest. Entra finds its own session cookie and does not prompt.',
+      msg: function () { return 'GET /' + TENANT + '/…   (app launch URL, simplified)\nHost: login.microsoftonline.com\nCookie: ESTSAUTH=…   (Entra session)'; } },
+    { name: '3. Signed assertion', wire: 'L', label: '← form', node: 'idp',
+      text: 'Entra builds an assertion for alice, puts her groups\' roles in it, signs it with its private key, and base64-encodes it. It returns an HTML form that submits itself.',
+      msg: function () { return 'HTTP/1.1 200 OK\nContent-Type: text/html\n\n<form method="POST" action="https://signin.aws.amazon.com/saml">\n  <input type="hidden" name="SAMLResponse"\n         value="' + shortB64() + '">\n  <noscript><button>Continue</button></noscript>\n</form>\n<script>document.forms[0].submit()<\/script>'; } },
+    { name: '4. POST to AWS', wire: 'R', label: 'POST →', node: 'br',
+      text: 'The browser posts the form to AWS: the HTTP-POST binding. The browser is only the courier. Entra and AWS have still not talked to each other.',
+      msg: function () { return 'POST /saml HTTP/1.1\nHost: signin.aws.amazon.com\nContent-Type: application/x-www-form-urlencoded\n\nSAMLResponse=' + encodeURIComponent(shortB64().slice(0, -1)) + '…'; } },
+    { name: '5. AWS checks', wire: '', label: '', node: 'aws',
+      text: 'AWS decodes the XML and checks it against the IAM SAML provider it stored ahead of time. Any failure and you get an error page instead of the console.',
+      msg: function () { return '✓ signature: digest matches, SignatureValue verifies\n  with the certificate in saml-provider/EntraID\n✓ Issuer = ' + ISSUER + '\n✓ Audience = https://signin.aws.amazon.com/saml\n✓ now is between NotBefore and NotOnOrAfter\n→ Role attribute: ' + roleValues().length + ' value(s)'; } },
+    { name: '6. Pick a role', wire: 'R', label: '← picker', node: 'aws',
+      text: 'AWS lists one choice per Role value, grouped by account. Alice\'s groups decided this list. With exactly one Role value, AWS skips the page.',
+      msg: pickerHtml },
+    { name: '7. Into the console', wire: 'R', label: 'role →', node: 'aws',
+      text: 'The picked role goes back with the assertion. AWS calls STS AssumeRoleWithSAML (next page), gets temporary credentials for that role, and redirects to the console.',
+      msg: function () { var r = roleValues()[0]; var arn = r ? r.split(',')[0] : 'arn:aws:iam::111122223333:role/Developer';
+        return 'POST /saml HTTP/1.1\nHost: signin.aws.amazon.com\nContent-Type: application/x-www-form-urlencoded     (fields simplified)\n\nSAMLResponse=…&roleIndex=' + encodeURIComponent(arn) + '\n\nHTTP/1.1 302 Found\nLocation: https://console.aws.amazon.com/\nSet-Cookie: (console sign-in cookies)'; } }
+  ];
+
+  // ---- rendering ----
+  function renderSteps() {
+    var s = steps[st.step];
+    $('w-L').setAttribute('class', 'wire' + (s.wire === 'L' ? ' on' : ''));
+    $('w-R').setAttribute('class', 'wire' + (s.wire === 'R' ? ' on' : ''));
+    $('pkt-L').textContent = s.wire === 'L' ? s.label : '';
+    $('pkt-R').textContent = s.wire === 'R' ? s.label : '';
+    ['idp', 'br', 'aws'].forEach(function (n) { $('n-' + n).setAttribute('class', 'node' + (s.node === n ? ' on' : '')); });
+    $('step-text').textContent = s.text;
+    $('step-msg').textContent = s.msg();
+    var btns = $('steps').children;
+    for (var i = 0; i < btns.length; i++) {
+      if (i === st.step) btns[i].setAttribute('aria-current', 'step'); else btns[i].removeAttribute('aria-current');
+    }
+    $('prev').disabled = st.step === 0;
+    $('next').textContent = st.step === steps.length - 1 ? 'Start over' : 'Next step';
+  }
+
+  function renderXml() {
+    if (!st.shown) { $('decoded-panel').hidden = true; return; }
+    $('decoded-panel').hidden = false;
+    var xml;
+    try { xml = decode($('b64').value); } catch (e) { xml = null; }
+    if (!xml) {
+      $('xml').innerHTML = '<span class="err">' + ($('b64').value.trim() ? 'This is not valid base64 of UTF-8 text, so it does not decode.' : 'Nothing to decode: Entra issued no assertion.') + '</span>';
+      $('explain').innerHTML = EXPLAIN[st.part];
+      return;
+    }
+    var a = assertionOf(xml), from = a ? a.start : 0, ranges = [];
+    PARTS.forEach(function (p) {
+      var c = cut(xml, p.open, p.close, from);
+      if (c && (!ranges.length || c.start >= ranges[ranges.length - 1].end)) { c.id = p.id; ranges.push(c); }
+    });
+    var html = '', pos = 0;
+    ranges.forEach(function (r) {
+      html += esc(xml.slice(pos, r.start)) + '<mark data-part="' + r.id + '"' + (r.id === st.part ? ' class="on"' : '') + '>' + esc(r.text) + '</mark>';
+      pos = r.end;
+    });
+    html += esc(xml.slice(pos));
+    html = html.replace(/role\/Admin/g, '<span class="bad">role/Admin</span>').replace(/app\.example\.com\/saml(?!\/acs)/g, '<span class="bad">app.example.com/saml</span>');
+    $('xml').innerHTML = html;
+    $('explain').innerHTML = EXPLAIN[st.part];
+    var on = $('xml').querySelector('mark.on');
+    if (on) $('xml').scrollTop = Math.max(0, on.offsetTop - $('xml').offsetTop - 12);
+  }
+
+  function renderAws() {
+    var r = st.result;
+    $('checks').innerHTML = r ? r.checks.map(function (c) {
+      return '<li><span class="pill ' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? 'pass' : 'fail') + '</span><div>' + esc(c.name) + '<span class="d">' + esc(c.d) + '</span></div></li>';
+    }).join('') : '<li><span class="pill info">idle</span><div>Press POST to send the form field above.</div></li>';
+    var page = $('awspage');
+    if (!r) { page.className = 'awspage'; page.innerHTML = '<div class="url">signin.aws.amazon.com/saml</div><p class="note">The AWS sign-in page appears here.</p>'; return; }
+    if (!r.ok) {
+      page.className = 'awspage fail';
+      page.innerHTML = '<div class="url">signin.aws.amazon.com/saml</div><h3>Error</h3><p>Your request included an invalid SAML response.</p><p class="note">No role, no session. The browser stays outside the console.</p>';
+      return;
+    }
+    page.className = 'awspage ok';
+    var roles = r.info.roles, who = st.who === 'attacker' ? '<p class="err">This is the attacker\'s browser.</p>' : '';
+    if (roles.length === 1) {
+      var only = roles[0].role;
+      page.innerHTML = '<div class="url">signin.aws.amazon.com/saml</div>' + who + '<h3>No picker</h3><p>One Role value, so AWS signs in straight away as <code>' + esc(only.split('/').pop()) + '</code> in ' + esc(only.split(':')[4]) + '.</p><div class="row"><button type="button" class="btn" id="go-one">Continue to console</button></div>';
+      $('go-one').addEventListener('click', function () { signIn(only); });
+      return;
+    }
+    var byAcct = {};
+    roles.forEach(function (x) { var acct = x.role.split(':')[4]; (byAcct[acct] = byAcct[acct] || []).push(x.role); });
+    page.innerHTML = '<div class="url">signin.aws.amazon.com/saml</div>' + who + '<h3>Select a role:</h3>' +
+      Object.keys(byAcct).map(function (acct) {
+        return '<fieldset><legend>Account: ' + esc(acct) + '</legend>' + byAcct[acct].map(function (arn, i) {
+          return '<label><input type="radio" name="roleIndex" value="' + esc(arn) + '"' + (acct === Object.keys(byAcct)[0] && i === 0 ? ' checked' : '') + '> ' + esc(arn.split('/').pop()) + '</label>';
+        }).join('') + '</fieldset>';
+      }).join('') + '<div class="row"><button type="button" class="btn" id="go">Sign in</button></div>';
+    $('go').addEventListener('click', function () {
+      var c = page.querySelector('input[name="roleIndex"]:checked');
+      if (c) signIn(c.value);
+    });
+  }
+
+  function render() {
+    renderSteps();
+    GROUPS.forEach(function (g, i) { $('grp-' + i).setAttribute('aria-pressed', String(g.on)); });
+    var rv = roleValues();
+    $('role-vals').innerHTML = rv.length ? rv.map(function (v) { return '<li>' + esc(v) + '</li>'; }).join('')
+      : '<li class="empty">None. Alice is not assigned to the AWS app, so Entra refuses to issue an assertion (AADSTS50105).</li>';
+    setPressed('scen', st.scen); setPressed('clock', String(st.clock)); setPressed('parts', st.part);
+    $('now').textContent = 'issued ' + iso(T0).slice(11, 16) + 'Z, now ' + iso(T0 + st.clock * MIN).slice(11, 16) + 'Z';
+    $('replay').disabled = !st.genuine;
+    renderXml();
+    renderAws();
+    $('log').innerHTML = st.log.length ? st.log.map(function (e) {
+      return '<div class="entry"><span class="pill ' + e.kind + '">' + esc(e.pill) + '</span><div><p>' + esc(e.text) + '</p>' + (e.msg ? '<pre>' + esc(e.msg) + '</pre>' : '') + '</div></div>';
+    }).join('') : '<div class="entry"><span class="pill info">start</span><div><p>Decode the response, then POST it to AWS.</p></div></div>';
+  }
+  function setPressed(groupId, val) {
+    var b = $(groupId).querySelectorAll('button');
+    for (var i = 0; i < b.length; i++) b[i].setAttribute('aria-pressed', String(b[i].dataset.v === val));
+  }
+  function segButtons(groupId, items, key, onPick) {
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = it.label; b.dataset.v = String(it[key]); b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function () { onPick(b.dataset.v); });
+      $(groupId).appendChild(b);
+    });
+  }
+
+  // ---- wiring ----
+  steps.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.name;
+    b.addEventListener('click', function () { st.step = i; renderSteps(); });
+    $('steps').appendChild(b);
+  });
+  $('next').addEventListener('click', function () { st.step = (st.step + 1) % steps.length; renderSteps(); });
+  $('prev').addEventListener('click', function () { if (st.step > 0) { st.step--; renderSteps(); } });
+
+  GROUPS.forEach(function (g, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'toggle'; b.id = 'grp-' + i;
+    b.setAttribute('aria-pressed', String(g.on));
+    b.innerHTML = '<span class="box" aria-hidden="true"></span><span>' + esc(g.name) + '<br><span style="color:var(--muted)">→ ' + esc(g.role) + ' in ' + esc(g.acct) + '</span></span>';
+    b.addEventListener('click', function () { g.on = !g.on; addLog('info', 'groups', 'Alice ' + (g.on ? 'joined ' : 'left ') + g.name + '. Entra issued a fresh assertion.', ''); rebuild(); });
+    $('groups').appendChild(b);
+  });
+  segButtons('scen', SCEN, 'id', function (v) { st.scen = v; rebuild(); });
+  segButtons('clock', CLOCK, 'm', function (v) { st.clock = Number(v); st.result = null; render(); });
+  segButtons('parts', PARTS, 'id', function (v) { st.part = v; renderXml(); });
+  $('decode').addEventListener('click', function () { st.shown = true; renderXml(); });
+  $('b64').addEventListener('input', function () { st.result = null; renderXml(); renderAws(); });
+  $('post').addEventListener('click', function () { post('browser'); });
+  $('replay').addEventListener('click', function () { post('attacker'); });
+
+  window.__saml = { encode: encode, decode: decode, sha256b64: sha256b64, digestInput: digestInput, digestOf: digestOf, validate: validate, T0: T0,
+    ready: null, state: st };
+
+  if (!subtle) {
+    $('fp').textContent = 'WebCrypto is unavailable here (it needs HTTPS or localhost), so the bench cannot sign.';
+    render();
+    return;
+  }
+  window.__saml.ready = subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, false, ['sign', 'verify'])
+    .then(function (k) { keys = k; return subtle.exportKey('spki', k.publicKey); })
+    .then(function (spki) { return subtle.digest('SHA-256', spki); })
+    .then(function (h) {
+      var hex = Array.prototype.map.call(new Uint8Array(h).slice(0, 10), function (x) { return ('0' + x.toString(16)).slice(-2).toUpperCase(); }).join(':');
+      $('fp').textContent = 'RSA 2048, SHA-256 fingerprint ' + hex + '… (this demo\'s key)';
+      return rebuild();
+    });
+  render();
+})();
+</script>
+<script type="text/plain" id="learn-prompt">
+I am learning SAML 2.0, using Entra ID federated directly to an AWS IAM SAML identity provider as the example. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
+
+Cover exactly these points:
+1. The three parties: the identity provider (IdP, Entra ID) authenticates the user and signs assertions, the service provider (SP, AWS) consumes them, and the browser is only the courier. The IdP and SP never talk to each other during sign-in.
+2. Trust is set up ahead of time by exchanging metadata: an admin uploads Entra's federation metadata XML to IAM, creating an IAM SAML identity provider (for example arn:aws:iam::111122223333:saml-provider/EntraID) that stores the IdP's entity ID and signing certificate. The roles' trust policies trust that provider.
+3. Two flows: SP-initiated (the SP redirects the browser to the IdP with a deflated, base64-encoded AuthnRequest in the SAMLRequest query parameter, the HTTP-Redirect binding, and the response carries InResponseTo) and IdP-initiated (the user clicks a tile in the IdP's portal and there is no AuthnRequest). The Entra My Apps AWS tile is IdP-initiated.
+4. The tile flow on the wire: the browser already has an Entra session cookie, Entra returns an auto-submitting HTML form, the browser sends POST https://signin.aws.amazon.com/saml with the form field SAMLResponse=<base64> (the HTTP-POST binding), AWS validates it, AWS shows the role picker (or goes straight in with only one role), the chosen role is posted back, and AWS calls STS AssumeRoleWithSAML and redirects to the console.
+5. Anatomy of the decoded assertion: base64 is encoding, not encryption. The Issuer (https://sts.windows.net/{tenant}/); the XML-DSig Signature (DigestValue is a SHA-256 hash of the canonicalized assertion with the signature removed, SignatureValue is the IdP's private-key signature over SignedInfo, and AWS verifies it with the stored certificate, not the copy in KeyInfo); the Subject with NameID and a bearer SubjectConfirmationData (NotOnOrAfter, Recipient); and the Conditions with NotBefore, NotOnOrAfter and the AudienceRestriction Audience https://signin.aws.amazon.com/saml.
+6. The AWS attributes: https://aws.amazon.com/SAML/Attributes/Role, with one "role ARN,provider ARN" value per role (for example arn:aws:iam::111122223333:role/Developer,arn:aws:iam::111122223333:saml-provider/EntraID), RoleSessionName (the session name seen in CloudTrail), and optional SessionDuration (900 to 43200 seconds, capped by the role's maximum). Entra group membership, through app role assignments on the AWS app, decides which Role values appear and so which accounts and roles the picker shows. A user in no assigned group gets no assertion at all (AADSTS50105).
+7. What AWS rejects: editing the Role attribute to add an admin role breaks the digest; recomputing the digest still fails because the SignatureValue over SignedInfo cannot be redone without the IdP's private key; a validly signed assertion with the wrong Audience is rejected; an assertion past NotOnOrAfter is rejected. A replayed genuine assertion is accepted inside its short validity window, because it is a bearer pass, which is why the window is short and the POST uses HTTPS.
+8. SAML compared with OIDC: XML assertion versus JWT ID token, browser POST versus redirects plus a back-channel call to the token endpoint, metadata XML versus discovery document and JWKS, Audience versus aud. Both are signed claims from an IdP the app trusts in advance. SAML dominates enterprise SSO into SaaS apps and AWS consoles.
+9. No provisioning in this flow: with direct IAM SAML federation AWS creates no user. The roles already exist in AWS and the assertion names them. SCIM provisioning belongs to IAM Identity Center, not this flow.
+
+Use real HTTP request and response examples (headers, status codes, SAML XML snippets) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
+</body>
+</html>

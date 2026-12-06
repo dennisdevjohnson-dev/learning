@@ -74,7 +74,8 @@ def target_for(page: Path, link: str, root: Path):
 
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-    pages = sorted(p for p in root.rglob("*.html") if ".git" not in p.parts)
+    pages = sorted(p for p in root.rglob("*.html")
+                   if not any(part.startswith(".") for part in p.relative_to(root).parts))
     broken, incomplete, explainers = [], [], 0
     for page in pages:
         collector = LinkCollector()

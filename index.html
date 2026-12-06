@@ -22,11 +22,36 @@
       <a class="card" href="authentication/">
         <p class="eyebrow">Section</p>
         <h2>Authentication</h2>
-        <p>How a server knows who you are: Basic, Digest, and session cookies, with what an eavesdropper can and can't see.</p>
-        <span class="meta">3 topics →</span>
+        <p>How a server knows who you are: Basic, Digest, sessions, JWT, OAuth and OpenID Connect, and SAML.</p>
+        <span class="meta">6 topics →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="entra-aws/">
+        <p class="eyebrow">Section</p>
+        <h2>Entra ID → AWS</h2>
+        <p>From signing in at My Apps to an AWS API call: roles, temporary credentials, signed requests and policy decisions.</p>
+        <span class="meta">4 topics →</span>
       </a>
     </li>
   </ul>
+
+  <section class="path" aria-labelledby="h-path">
+    <h2 id="h-path">Learning path: from a password to an AWS API call</h2>
+    <p class="lede">New here and need to understand how we sign in to AWS? Go in this order. Each step fixes a problem the one before it leaves open.</p>
+    <ol>
+      <li><a href="authentication/basic-auth.html">Basic Authentication</a></li>
+      <li><a href="authentication/digest-auth.html">Digest Authentication</a></li>
+      <li><a href="authentication/sessions.html">Sessions and Cookies</a></li>
+      <li><a href="authentication/jwt.html">Bearer Tokens and JWT</a></li>
+      <li><a href="authentication/oauth-oidc.html">OAuth 2.0 and OpenID Connect</a></li>
+      <li><a href="authentication/saml.html">SAML 2.0</a></li>
+      <li><a href="entra-aws/sts-roles.html">AWS STS and IAM Roles</a></li>
+      <li><a href="entra-aws/sigv4.html">Signature Version 4 (SigV4)</a></li>
+      <li><a href="entra-aws/iam-policy.html">IAM Policy Evaluation</a></li>
+      <li><a href="entra-aws/entra-to-aws.html">Entra ID to AWS, End to End</a></li>
+    </ol>
+  </section>
 
   <footer>Source on <a href="https://github.com/dennisdevjohnson-dev/learning">GitHub</a>.</footer>
 </main>

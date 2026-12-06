@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS STS and IAM Roles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: follow one sign-in from the SAML POST to temporary keys, then a lab
+   bench with alice's Entra groups on the left and the AWS sign-in page on the right. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --role: #5b3fb0; --role-bg: #ece7fb;
+  --key: #1d5fbf; --key-bg: #e3edfc;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --role: #b9a4ff; --role-bg: #2a2147; --key: #8ab8ff; --key-bg: #172a47;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --role: #b9a4ff; --role-bg: #2a2147; --key: #8ab8ff; --key-bg: #172a47;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+.cred { color: var(--cred); background: var(--cred-bg); padding: 0 .25em; border-radius: 3px; font-family: var(--mono); }
+.role { color: var(--role); background: var(--role-bg); padding: 0 .25em; border-radius: 3px; font-family: var(--mono); }
+.key { color: var(--key); background: var(--key-bg); padding: 0 .25em; border-radius: 3px; font-family: var(--mono); }
+section { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.note { font-size: .88rem; color: var(--muted); }
+.tag { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+
+pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line);
+  font-size: .78rem; line-height: 1.55; overflow-x: auto; white-space: pre; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.two > * { min-width: 0; }
+.two.policies { grid-template-columns: 3fr 2fr; }
+.policies pre { font-size: .74rem; }
+.card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; }
+.scroll { overflow-x: auto; }
+.callout { border-left: 4px solid var(--cred); display: flex; flex-direction: column; gap: 6px; }
+
+/* On the wire */
+.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; min-width: 560px; }
+.node { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px; text-align: center; background: var(--panel); transition: box-shadow .2s, border-color .2s; }
+.node b { display: block; font: 600 .95rem var(--display); }
+.node span { font: 400 .7rem var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.node.on { border-color: var(--ink); box-shadow: 0 0 0 3px var(--key); }
+.node.on.bad { box-shadow: 0 0 0 3px var(--danger); }
+.hop { margin-top: 10px; text-align: center; font: 600 .8rem var(--mono); color: var(--muted); }
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps button { font: 500 .85rem var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.steps button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.step-body { display: grid; grid-template-columns: 2fr 3fr; gap: 14px; align-items: start; }
+.step-body > * { min-width: 0; }
+.nav { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn, .nav button { font: 600 .88rem var(--body); padding: 8px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn.ghost, .nav button.ghost { background: transparent; color: var(--ink); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn:disabled, .nav button:disabled { opacity: .35; cursor: default; }
+button:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+
+/* Lab */
+.controls { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row .label { font-size: .8rem; color: var(--muted); min-width: 92px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); flex-wrap: wrap; }
+.seg button { font: 500 .82rem var(--body); padding: 7px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.chips { display: flex; flex-direction: column; gap: 6px; }
+.chip { font: 500 .8rem var(--mono); text-align: left; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px dashed var(--line); background: var(--paper); color: var(--muted); overflow-wrap: anywhere; }
+.chip::before { content: "○ "; }
+.chip[aria-pressed="true"] { border: 1px solid var(--role); background: var(--role-bg); color: var(--role); }
+.chip[aria-pressed="true"]::before { content: "● "; }
+.chip.warn[aria-pressed="true"] { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.box { border: 1.5px solid var(--ink); border-radius: 10px; padding: 12px; background: var(--panel); display: flex; flex-direction: column; gap: 10px; min-width: 0; transition: box-shadow .2s; }
+.box.hot { box-shadow: 0 0 0 3px var(--key); }
+.box.hot.fail { box-shadow: 0 0 0 3px var(--danger); }
+.box .sub { font: 400 .72rem var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.acct { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.acct .tag { font-family: var(--mono); text-transform: none; letter-spacing: 0; }
+.empty { color: var(--muted); font-style: italic; font-size: .88rem; }
+.meter { height: 8px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--safe); width: 100%; }
+.meter.low i { background: var(--danger); }
+.clock { font: 600 1rem var(--mono); }
+.clock.dead { color: var(--danger); }
+
+.log { display: flex; flex-direction: column; gap: 8px; }
+.entry { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+.entry > div { min-width: 0; }
+.pill { font: 600 .72rem var(--mono); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.ok { color: var(--safe); background: var(--safe-bg); }
+.pill.bad { color: var(--danger); background: var(--danger-bg); }
+.pill.info { color: var(--key); background: var(--key-bg); }
+.entry p { font-size: .9rem; }
+.entry pre { margin-top: 6px; font-size: .74rem; color: var(--muted); }
+
+.try { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--role); background: var(--role-bg); }
+.next i { font-style: normal; color: var(--muted); }
+@media (max-width: 680px) {
+  h1 { font-size: 1.7rem; }
+  .two, .step-body, .facts { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .box, .node { transition: none; } }
+</style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
+</head>
+<body>
+<main>
+  <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Entra ID → AWS</a>
+    <h1>AWS STS and IAM Roles</h1>
+    <p class="lede">When you sign in to AWS through Entra ID you never get an AWS user or password. Entra vouches for you with a SAML assertion, you pick an <span class="role">IAM role</span>, and AWS STS (the Security Token Service) trades that assertion for <span class="cred">temporary credentials</span> that stop working after an hour or so.</p>
+  </header>
+
+  <section aria-labelledby="h-roles">
+    <h2 id="h-roles">Roles, not users</h2>
+    <div class="panel scroll">
+      <table>
+        <tr><th></th><th>IAM user</th><th>IAM role</th></tr>
+        <tr><td>Password</td><td>Optional, for the console</td><td>None</td></tr>
+        <tr><td>Access keys</td><td>Long-term, start with <span class="key">AKIA</span></td><td>None of its own. STS issues temporary ones that start with <span class="cred">ASIA</span></td></tr>
+        <tr><td>Who is it</td><td>One person or program</td><td>Anyone the trust policy allows to assume it</td></tr>
+        <tr><td>Used by</td><td>Local AWS accounts</td><td>Federated users (Entra ID), services, other accounts</td></tr>
+      </table>
+    </div>
+    <p>A role has two kinds of policy. The <strong>trust policy</strong> says <em>who</em> may assume it. The <strong>permission policies</strong> say <em>what</em> the role may do once assumed. Federated users never get an IAM user. They assume a role.</p>
+    <div class="two policies">
+      <div class="panel card">
+        <span class="tag">Trust policy on role/Developer · who</span>
+        <pre>{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {
+      "Federated":
+        "<span class="key">arn:aws:iam::111122223333:saml-provider/EntraID</span>"
+    },
+    "Action": "sts:AssumeRoleWithSAML",
+    "Condition": {
+      "StringEquals": {
+        "SAML:aud": "https://signin.aws.amazon.com/saml"
+      }
+    }
+  }]
+}</pre>
+        <p class="note"><code>saml-provider/EntraID</code> is an IAM SAML identity provider in this account. It holds Entra's metadata, including the certificate STS uses to check the assertion's signature.</p>
+      </div>
+      <div class="panel card">
+        <span class="tag">Permission policy on role/Developer · what</span>
+        <pre>{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": [
+      "s3:ListAllMyBuckets",
+      "s3:GetObject",
+      "s3:PutObject"
+    ],
+    "Resource": "*"
+  }]
+}</pre>
+        <p class="note">This is a simplified example. How AWS evaluates these policies on each request is the IAM policy page later in the series.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-wire">
+    <h2 id="h-wire">On the wire</h2>
+    <p class="note">One sign-in, from clicking the AWS tile at myapps.microsoft.com to running a CLI command. Entra ID is federated straight to an IAM SAML provider in each AWS account.</p>
+    <div class="panel scroll">
+      <div class="flow" id="flow">
+        <div class="node" data-n="browser"><b>Browser / CLI</b><span>alice@example.com</span></div>
+        <div class="node" data-n="entra"><b>Entra ID</b><span>login.microsoftonline.com</span></div>
+        <div class="node" data-n="signin"><b>AWS sign-in</b><span>signin.aws.amazon.com</span></div>
+        <div class="node" data-n="sts"><b>AWS STS</b><span>sts.amazonaws.com</span></div>
+      </div>
+      <div class="hop" id="hop"></div>
+    </div>
+    <div class="steps" id="steps" role="group" aria-label="Steps"></div>
+    <div class="panel step-body">
+      <p id="step-text"></p>
+      <pre id="step-msg" aria-label="Message for this step"></pre>
+    </div>
+    <div class="nav">
+      <button type="button" class="ghost" id="prev">Back</button>
+      <button type="button" id="next">Next step</button>
+    </div>
+  </section>
+
+  <div class="panel callout" role="note">
+    <h3>You pick an account and a role, not a VPC</h3>
+    <p class="note">People often say they "pick a VPC" on the AWS sign-in page. The page lists AWS <strong>accounts</strong>, and under each one the <strong>roles</strong> you may assume. A VPC is a private network that lives inside an account. Which VPCs you can touch depends on the role's permissions, not on this page.</p>
+  </div>
+
+  <section aria-labelledby="h-lab">
+    <h2 id="h-lab">The lab</h2>
+    <p class="note">Each Entra group assigned to the AWS enterprise app maps to one Role attribute value in the assertion: a role ARN plus the provider ARN, comma-separated. Toggle alice's groups and watch what AWS shows her.</p>
+    <div class="two">
+      <div class="box" id="box-entra">
+        <h3>Entra ID</h3>
+        <span class="sub">alice@example.com · tenant 00000000-0000-0000-0000-000000000000</span>
+        <span class="tag">alice's groups (assigned to the AWS app)</span>
+        <div class="chips" id="groups" role="group" aria-label="alice's Entra groups"></div>
+        <span class="tag">Breakages to try</span>
+        <div class="chips">
+          <button type="button" class="chip warn" id="t-trust" aria-pressed="false">Admin role's trust policy names saml-provider/OldIdP</button>
+          <button type="button" class="chip warn" id="t-aud" aria-pressed="false">Assertion posted to https://signin.example.com/saml (wrong SAML:aud)</button>
+        </div>
+        <div class="row">
+          <span class="label">SessionDuration</span>
+          <div class="seg" role="group" aria-label="SessionDuration attribute" id="dur">
+            <button type="button" data-d="3600" aria-pressed="true">1 h</button>
+            <button type="button" data-d="14400" aria-pressed="false">4 h</button>
+            <button type="button" data-d="43200" aria-pressed="false">12 h</button>
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn" id="b-tile">Click the AWS tile in My Apps</button>
+        </div>
+      </div>
+      <div class="box" id="box-aws">
+        <h3>AWS sign-in · Select a role</h3>
+        <span class="sub">https://signin.aws.amazon.com/saml</span>
+        <div id="picker" class="chips"></div>
+        <div class="row">
+          <button type="button" class="btn" id="b-signin" disabled>Sign in</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel card">
+      <span class="tag">SAML attributes Entra sends for alice</span>
+      <pre id="attrs"></pre>
+    </div>
+    <div class="box" id="box-creds">
+      <h3>Temporary credentials</h3>
+      <div id="creds"><p class="empty">None yet. Sign in to get some.</p></div>
+      <div class="row">
+        <button type="button" class="btn ghost" id="b-who">aws sts get-caller-identity</button>
+        <button type="button" class="btn ghost" id="b-ls">aws s3 ls</button>
+        <button type="button" class="btn ghost" id="b-skip">Jump ahead 1 hour</button>
+        <button type="button" class="btn danger" id="b-revoke">Admin: revoke active sessions</button>
+        <button type="button" class="btn ghost" id="b-reset">Reset</button>
+      </div>
+      <p class="note">Clock is sped up: 1 real second = 2 simulated minutes, so a 1-hour session lasts 30 seconds.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-log">
+    <h2 id="h-log">What just happened</h2>
+    <div class="log" id="log" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-try">
+    <h2 id="h-try">Try this</h2>
+    <div class="panel">
+      <ol class="try">
+        <li>With two groups on, AWS shows the role picker grouped by account. Pick Developer and sign in. Note the <span class="cred">ASIA</span> key and the assumed-role ARN.</li>
+        <li>Turn off all groups but one and click the tile again. One Role value means no picker: AWS assumes that role straight away.</li>
+        <li>Turn on the Admin group and the broken trust policy, then pick Admin. STS says <code>AccessDenied</code>: the trust policy does not name the provider in the assertion.</li>
+        <li>Turn on the wrong SAML:aud breakage and sign in to any role. The trust policy's condition fails, so it is denied too.</li>
+        <li>Get credentials, run <code>aws s3 ls</code>, then jump ahead until they expire. The call fails with <code>ExpiredToken</code> and you sign in again.</li>
+        <li>Get credentials and press Revoke. <code>aws s3 ls</code> is now denied, but a fresh sign-in works again.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>A role is not a user</h3><p>It has no password and no long-term keys. Its trust policy says who may assume it, and its permission policies say what it can do. STS hands out temporary <code>ASIA</code> keys plus a session token.</p></div>
+      <div class="panel"><h3>Groups become roles</h3><p>Each Entra group on the AWS app becomes one Role value: role ARN plus provider ARN. Several values give the picker. The role's trust policy must name that same provider.</p></div>
+      <div class="panel"><h3>Credentials expire, not log out</h3><p>One hour by default, up to the role's MaxSessionDuration (12 hours max). Then calls fail with <code>ExpiredToken</code>. To cut sessions short, an admin revokes them.</p></div>
+    </div>
+    <div class="next" aria-label="Where STS and roles sit in the learning path">
+      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span><i>→</i><span>SAML</span><i>→</i><span class="here">STS + roles</span><i>→</i><span>SigV4</span><i>→</i><span>IAM policy</span><i>→</i><span>Entra ID → AWS</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  // Escape, then colour the parts worth noticing: provider ARNs, role ARNs, temporary keys.
+  function hl(s) {
+    return esc(s)
+      .replace(/arn:aws:iam::\d{12}:saml-provider\/\w+/g, '<span class="key">$&</span>')
+      .replace(/arn:aws:(iam|sts)::\d{12}:(role|assumed-role)\/[\w@.\/-]+/g, '<span class="role">$&</span>')
+      .replace(/\bASIA[A-Z0-9]{16}\b/g, '<span class="cred">$&</span>')
+      .replace(/\b(ExpiredToken|AccessDenied)\b/g, '<span style="color:var(--danger)">$1</span>');
+  }
+
+  var TENANT = '00000000-0000-0000-0000-000000000000';
+  var AUD = 'https://signin.aws.amazon.com/saml';
+  var KEY = 'ASIAIOSFODNN7EXAMPLE', SECRET = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', TOKEN = 'IQoJb3JpZ2luX2VjEXAMPLE…(long)';
+  function roleArn(acct, role) { return 'arn:aws:iam::' + acct + ':role/' + role; }
+  function prov(acct, name) { return 'arn:aws:iam::' + acct + ':saml-provider/' + (name || 'EntraID'); }
+  function sessArn(acct, role) { return 'arn:aws:sts::' + acct + ':assumed-role/' + role + '/alice@example.com'; }
+
+  // ---------- On the wire ----------
+  var steps = [
+    { name: '1. Click tile', from: 'entra', to: 'browser',
+      text: 'alice is already signed in to Entra ID. She clicks the AWS tile in My Apps. Entra builds a SAML assertion, signs it, and hands the browser a form that posts itself to AWS.',
+      msg: 'HTTP/1.1 200 OK\nContent-Type: text/html\n\n<form method="POST" action="' + AUD + '">\n  <input type="hidden" name="SAMLResponse"\n         value="PHNhbWxwOlJlc3BvbnNlIHhtbG5z...">\n</form>\n<script>document.forms[0].submit()<\/script>' },
+    { name: '2. SAML POST', from: 'browser', to: 'signin',
+      text: 'The browser POSTs the assertion to AWS sign-in. Inside are alice\'s name and one Role value per Entra group she is in: a role ARN and a provider ARN, separated by a comma.',
+      msg: 'POST /saml HTTP/1.1\nHost: signin.aws.amazon.com\nContent-Type: application/x-www-form-urlencoded\n\nSAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5z...\n\n# decoded, the parts AWS reads:\nIssuer     https://sts.windows.net/' + TENANT + '/\nAudience   ' + AUD + '\nRecipient  ' + AUD + '\n\nhttps://aws.amazon.com/SAML/Attributes/RoleSessionName\n  alice@example.com\nhttps://aws.amazon.com/SAML/Attributes/Role\n  ' + roleArn('111122223333', 'Developer') + ',' + prov('111122223333') + '\n  ' + roleArn('111122223333', 'ReadOnly') + ',' + prov('111122223333') + '\nhttps://aws.amazon.com/SAML/Attributes/SessionDuration\n  3600' },
+    { name: '3. Pick a role', from: 'signin', to: 'browser',
+      text: 'Two Role values, so AWS shows the role picker, grouped by account. alice picks Developer and the browser posts her choice back with the same assertion. With only one Role value AWS skips this page.',
+      msg: 'HTTP/1.1 200 OK   (the "Select a role" page)\n\nAccount: 111122223333\n  ( ) Developer\n  ( ) ReadOnly\n                         [ Sign in ]\n\nPOST /saml HTTP/1.1\nHost: signin.aws.amazon.com\n\nroleIndex=' + roleArn('111122223333', 'Developer') + '\n&SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5z...' },
+    { name: '4. AssumeRoleWithSAML', from: 'signin', to: 'sts',
+      text: 'AWS sign-in calls STS with three things: the role to assume, the SAML provider that vouches for alice, and the assertion. There is no AWS signature on this call. The signed assertion is the proof.',
+      msg: 'POST / HTTP/1.1\nHost: sts.amazonaws.com\nContent-Type: application/x-www-form-urlencoded\n\nAction=AssumeRoleWithSAML\n&Version=2011-06-15\n&RoleArn=' + roleArn('111122223333', 'Developer') + '\n&PrincipalArn=' + prov('111122223333') + '\n&SAMLAssertion=PHNhbWxwOlJlc3BvbnNlIHhtbG5z...' },
+    { name: '5. Credentials', from: 'sts', to: 'signin',
+      text: 'STS checks the signature against the EntraID provider\'s certificate, checks the assertion has not expired, and checks the role\'s trust policy allows this provider and SAML:aud. Then it issues temporary credentials. STS answers in XML; this is how the AWS CLI prints it, trimmed.',
+      msg: '{\n  "Credentials": {\n    "AccessKeyId": "' + KEY + '",\n    "SecretAccessKey": "' + SECRET + '",\n    "SessionToken": "' + TOKEN + '",\n    "Expiration": "2026-12-06T15:00:00Z"\n  },\n  "AssumedRoleUser": {\n    "AssumedRoleId": "AROAEXAMPLEID12345678:alice@example.com",\n    "Arn": "' + sessArn('111122223333', 'Developer') + '"\n  },\n  "Issuer": "https://sts.windows.net/' + TENANT + '/",\n  "Audience": "' + AUD + '"\n}' },
+    { name: '6. Console cookie', from: 'signin', to: 'browser',
+      text: 'The console does not hand the keys to your JavaScript. It gives the browser its own AWS console session cookie, the same idea as the Sessions page, and the console uses the credentials behind it.',
+      msg: 'HTTP/1.1 302 Found\nLocation: https://console.aws.amazon.com/\nSet-Cookie: aws-console-session=...; Secure; HttpOnly\n\n# cookie name illustrative; it lasts no longer\n# than the role session' },
+    { name: '7. CLI', from: 'browser', to: 'sts',
+      text: 'From a terminal the same three values become environment variables, set by a SAML helper tool or by calling aws sts assume-role-with-saml yourself. get-caller-identity shows who you are: an assumed role, not a user.',
+      msg: '$ export AWS_ACCESS_KEY_ID=' + KEY + '\n$ export AWS_SECRET_ACCESS_KEY=' + SECRET + '\n$ export AWS_SESSION_TOKEN=' + TOKEN + '\n\n$ aws sts get-caller-identity\n{\n    "UserId": "AROAEXAMPLEID12345678:alice@example.com",\n    "Account": "111122223333",\n    "Arn": "' + sessArn('111122223333', 'Developer') + '"\n}' },
+    { name: '8. Expiry', from: 'browser', to: 'sts', bad: true,
+      text: 'At the Expiration time the keys stop working everywhere. Nothing refreshes them: you go back to My Apps and sign in again for a new set.',
+      msg: '$ aws sts get-caller-identity\n\nAn error occurred (ExpiredToken) when calling the\nGetCallerIdentity operation: The security token\nincluded in the request is expired' }
+  ];
+  var NAMES = { browser: 'Browser / CLI', entra: 'Entra ID', signin: 'AWS sign-in', sts: 'AWS STS' };
+  var step = 0;
+  function renderWire() {
+    var s = steps[step];
+    var nodes = $('flow').children;
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i].dataset.n, on = n === s.from || n === s.to;
+      nodes[i].className = 'node' + (on ? ' on' + (s.bad && n === 'sts' ? ' bad' : '') : '');
+    }
+    $('hop').textContent = NAMES[s.from] + '  →  ' + NAMES[s.to];
+    $('step-text').textContent = s.text;
+    $('step-msg').innerHTML = hl(s.msg);
+    var btns = $('steps').children;
+    for (var j = 0; j < btns.length; j++) {
+      if (j === step) btns[j].setAttribute('aria-current', 'step'); else btns[j].removeAttribute('aria-current');
+    }
+    $('prev').disabled = step === 0;
+    $('next').textContent = step === steps.length - 1 ? 'Start over' : 'Next step';
+  }
+  steps.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.name;
+    b.addEventListener('click', function () { step = i; renderWire(); });
+    $('steps').appendChild(b);
+  });
+  $('next').addEventListener('click', function () { step = (step + 1) % steps.length; renderWire(); });
+  $('prev').addEventListener('click', function () { if (step > 0) { step--; renderWire(); } });
+  renderWire();
+
+  // ---------- Lab ----------
+  var GROUPS = [
+    { id: 'dev', name: 'AWS-Dev-111122223333', acct: '111122223333', role: 'Developer' },
+    { id: 'ro', name: 'AWS-ReadOnly-111122223333', acct: '111122223333', role: 'ReadOnly' },
+    { id: 'admin', name: 'AWS-Admin-444455556666', acct: '444455556666', role: 'Admin' }
+  ];
+  var START = Date.UTC(2026, 11, 6, 14, 0, 0); // simulated wall clock, ms
+  var SPEED = 120;                              // 1 real second = 2 simulated minutes
+  var st;
+  function fresh() {
+    return { on: { dev: true, ro: true, admin: false }, badTrust: false, badAud: false, dur: 3600,
+             offered: null, picked: null, creds: null, now: START, revokedBefore: null, log: [], hot: null, fail: false };
+  }
+  st = fresh();
+
+  function iso(ms) { return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z'); }
+  function add(kind, pill, text, msg) {
+    st.log.unshift({ kind: kind, pill: pill, text: text, msg: msg || '' });
+    if (st.log.length > 6) st.log.length = 6;
+  }
+  function values() { return GROUPS.filter(function (g) { return st.on[g.id]; }); }
+  function roleValue(g) { return roleArn(g.acct, g.role) + ',' + prov(g.acct); }
+
+  function tile() {
+    var v = values();
+    st.picked = null; st.hot = 'entra'; st.fail = false;
+    if (!v.length) {
+      st.offered = null; st.fail = true;
+      add('bad', 'Entra', 'alice is in none of the groups assigned to the AWS app, so she is not assigned to it. The tile is not in My Apps, and a direct sign-in fails before any assertion is made.',
+        'AADSTS50105: The signed in user \'alice@example.com\' is not\nassigned to a role for the application.');
+      return;
+    }
+    st.offered = v;
+    add('info', 'SAML POST', 'Entra signed an assertion with ' + v.length + ' Role value' + (v.length > 1 ? 's' : '') + ' and the browser posted it to AWS sign-in.' +
+      (v.length > 1 ? ' More than one value, so AWS shows the role picker.' : ' Just one value, so there is no picker: AWS assumes it straight away.'),
+      'POST https://signin.aws.amazon.com/saml\nRole values:\n  ' + v.map(roleValue).join('\n  '));
+    if (v.length === 1) { st.picked = v[0].id; assume(v[0]); }
+    else st.hot = 'aws';
+  }
+
+  function assume(g) {
+    var trusted = (g.id === 'admin' && st.badTrust) ? prov(g.acct, 'OldIdP') : prov(g.acct);
+    var req = 'sts:AssumeRoleWithSAML\n  RoleArn      ' + roleArn(g.acct, g.role) + '\n  PrincipalArn ' + prov(g.acct) + '\n  SAMLAssertion PHNhbWxwOlJlc3BvbnNl...';
+    var deny = '\n\n→ An error occurred (AccessDenied) when calling the\n  AssumeRoleWithSAML operation: Not authorized to perform\n  sts:AssumeRoleWithSAML';
+    st.hot = 'aws';
+    if (trusted !== prov(g.acct)) {
+      st.fail = true;
+      add('bad', 'AccessDenied', 'The assertion says provider EntraID, but the ' + g.role + ' role\'s trust policy only trusts ' + trusted + '. No match, so STS refuses. The signature was fine; trust is checked per role.',
+        req + deny + '\n\nTrust policy Principal.Federated: ' + trusted);
+      return;
+    }
+    if (st.badAud) {
+      st.fail = true;
+      add('bad', 'AccessDenied', 'The assertion\'s Recipient is https://signin.example.com/saml. AWS reads SAML:aud from that field, and the trust policy requires ' + AUD + '. The condition fails, so STS refuses.',
+        req + deny + '\n\nCondition StringEquals SAML:aud\n  expected ' + AUD + '\n  got      https://signin.example.com/saml');
+      return;
+    }
+    st.now += 1000; // new tokens are always issued after any earlier revocation
+    st.creds = { g: g, issued: st.now, exp: st.now + st.dur * 1000, dur: st.dur };
+    st.fail = false;
+    add('ok', 'credentials', 'STS checked the signature, the trust policy and SAML:aud, then issued temporary credentials for ' + st.dur / 3600 + ' hour' + (st.dur > 3600 ? 's' : '') + ' (from the SessionDuration attribute). The console gets a session cookie; the CLI would get these three values.',
+      req + '\n\n→ ' + credJson());
+  }
+
+  function credJson() {
+    var c = st.creds;
+    return '{\n  "Credentials": {\n    "AccessKeyId": "' + KEY + '",\n    "SecretAccessKey": "' + SECRET + '",\n    "SessionToken": "' + TOKEN + '",\n    "Expiration": "' + iso(c.exp) + '"\n  },\n  "AssumedRoleUser": {\n    "Arn": "' + sessArn(c.g.acct, c.g.role) + '"\n  }\n}';
+  }
+
+  function needCreds() {
+    if (st.creds) return true;
+    st.hot = 'creds'; st.fail = true;
+    add('bad', 'no creds', 'No credentials to use yet. Click the AWS tile and sign in to a role first.', '$ aws s3 ls\nUnable to locate credentials.');
+    return false;
+  }
+  function expired() { return st.now >= st.creds.exp; }
+  function whoami() {
+    if (!needCreds()) return;
+    var c = st.creds; st.hot = 'creds';
+    if (expired()) {
+      st.fail = true;
+      add('bad', 'ExpiredToken', 'The credentials passed their Expiration time. Every call now fails. Sign in again for a new set.',
+        '$ aws sts get-caller-identity\nAn error occurred (ExpiredToken) when calling the GetCallerIdentity\noperation: The security token included in the request is expired');
+      return;
+    }
+    st.fail = false;
+    add('ok', 'whoami', 'You are an assumed role session, named after alice. There is no IAM user anywhere.' +
+      (st.revokedBefore && c.issued < st.revokedBefore ? ' This still works after a revoke: get-caller-identity needs no permissions, so a deny policy cannot block it. Try aws s3 ls.' : ''),
+      '$ aws sts get-caller-identity\n{\n    "UserId": "AROAEXAMPLEID12345678:alice@example.com",\n    "Account": "' + c.g.acct + '",\n    "Arn": "' + sessArn(c.g.acct, c.g.role) + '"\n}');
+  }
+  function ls() {
+    if (!needCreds()) return;
+    var c = st.creds; st.hot = 'creds';
+    if (expired()) {
+      st.fail = true;
+      add('bad', 'ExpiredToken', 'Expired credentials fail before any policy is even looked at. Sign in again.',
+        '$ aws s3 ls\nAn error occurred (ExpiredToken) when calling the ListBuckets\noperation: The provided token has expired.');
+      return;
+    }
+    if (st.revokedBefore && c.issued < st.revokedBefore) {
+      st.fail = true;
+      add('bad', 'AccessDenied', 'These credentials were issued before the revoke time, so the deny policy on the role matches them. A fresh sign-in gets newer tokens that it does not match.',
+        '$ aws s3 ls\nAn error occurred (AccessDenied) when calling the ListBuckets\noperation: Access Denied');
+      return;
+    }
+    st.fail = false;
+    add('ok', '200', 'The ' + c.g.role + ' role\'s permission policy allows listing buckets in account ' + c.g.acct + '.',
+      '$ aws s3 ls\n2026-01-15 09:12:03 example-app-logs-' + c.g.acct + '\n2026-03-02 17:40:11 example-reports-' + c.g.acct);
+  }
+  function skip() {
+    if (!needCreds()) return;
+    st.now += 3600 * 1000; st.hot = 'creds'; st.fail = expired();
+    add('info', '+1 hour', 'Simulated clock is now ' + iso(st.now) + '. ' + (expired() ? 'That is past the Expiration time.' : 'The credentials are still valid.'), '');
+  }
+  function revoke() {
+    st.hot = 'creds';
+    if (!st.creds) { add('info', 'revoke', 'No active session to revoke yet. Sign in first.', ''); st.fail = false; return; }
+    st.now += 1000; // the revoke always lands after the current tokens were issued
+    st.revokedBefore = st.now; st.fail = true;
+    add('bad', 'revoked', 'The user cannot log out temporary credentials, but an admin can. "Revoke active sessions" on the ' + st.creds.g.role + ' role adds this inline deny policy. Tokens issued before now are denied; new sign-ins are not.',
+      '{\n  "Version": "2012-10-17",\n  "Statement": [{\n    "Effect": "Deny",\n    "Action": ["*"],\n    "Resource": ["*"],\n    "Condition": {\n      "DateLessThan": {"aws:TokenIssueTime": "' + iso(st.now) + '"}\n    }\n  }]\n}');
+  }
+
+  function fmt(sec) {
+    sec = Math.max(0, Math.round(sec));
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return (h ? h + ':' : '') + (h && m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function renderClock() {
+    var c = st.creds, el = $('clock');
+    if (!c || !el) return;
+    var left = (c.exp - st.now) / 1000;
+    el.textContent = left > 0 ? 'Expires in ' + fmt(left) + ' (simulated)' : 'Expired at ' + iso(c.exp);
+    el.className = 'clock' + (left > 0 ? '' : ' dead');
+    var pct = Math.max(0, Math.min(100, left / c.dur * 100));
+    $('meter').firstChild.style.width = pct + '%';
+    $('meter').className = 'meter' + (pct < 20 ? ' low' : '');
+  }
+
+  function render() {
+    // Groups
+    $('groups').innerHTML = GROUPS.map(function (g) {
+      return '<button type="button" class="chip" data-g="' + g.id + '" aria-pressed="' + !!st.on[g.id] + '">' + esc(g.name) + '</button>';
+    }).join('');
+    $('t-trust').setAttribute('aria-pressed', String(st.badTrust));
+    $('t-aud').setAttribute('aria-pressed', String(st.badAud));
+    var ds = $('dur').querySelectorAll('button');
+    for (var i = 0; i < ds.length; i++) ds[i].setAttribute('aria-pressed', String(+ds[i].dataset.d === st.dur));
+
+    // Attributes
+    var v = values();
+    $('attrs').innerHTML = hl('https://aws.amazon.com/SAML/Attributes/RoleSessionName\n  alice@example.com\n' +
+      'https://aws.amazon.com/SAML/Attributes/Role\n' + (v.length ? '  ' + v.map(roleValue).join('\n  ') : '  (no values: alice is not in any assigned group)') +
+      '\nhttps://aws.amazon.com/SAML/Attributes/SessionDuration\n  ' + st.dur);
+
+    // Picker
+    var p = st.offered;
+    if (!p) {
+      $('picker').innerHTML = '<p class="empty">Nothing posted yet. Click the AWS tile.</p>';
+    } else if (p.length === 1) {
+      $('picker').innerHTML = '<p class="empty">One Role value, so no picker. AWS went straight to ' + esc(p[0].role) + ' in ' + esc(p[0].acct) + '.</p>';
+    } else {
+      var accts = [];
+      p.forEach(function (g) { if (accts.indexOf(g.acct) < 0) accts.push(g.acct); });
+      $('picker').innerHTML = accts.map(function (a) {
+        return '<div class="acct"><span class="tag">Account: ' + a + '</span>' + p.filter(function (g) { return g.acct === a; }).map(function (g) {
+          return '<button type="button" class="chip" data-pick="' + g.id + '" aria-pressed="' + (st.picked === g.id) + '">' + esc(g.role) + '</button>';
+        }).join('') + '</div>';
+      }).join('');
+    }
+    $('b-signin').disabled = !(p && p.length > 1 && st.picked);
+
+    // Credentials
+    var c = st.creds;
+    $('creds').innerHTML = c
+      ? '<div class="clock" id="clock"></div><div class="meter" id="meter"><i></i></div>' +
+        '<p class="note" style="margin-top:6px">Role ' + esc(c.g.role) + ' in ' + esc(c.g.acct) + ' · issued ' + iso(c.issued) +
+        (st.revokedBefore && c.issued < st.revokedBefore ? ' · <span style="color:var(--danger)">revoked</span>' : '') + '</p>' +
+        '<pre style="margin-top:8px">' + hl('AWS_ACCESS_KEY_ID=' + KEY + '\nAWS_SECRET_ACCESS_KEY=' + SECRET + '\nAWS_SESSION_TOKEN=' + TOKEN + '\nExpiration=' + iso(c.exp)) + '</pre>'
+      : '<p class="empty">None yet. Sign in to get some.</p>';
+    renderClock();
+
+    ['entra', 'aws', 'creds'].forEach(function (b) {
+      $('box-' + b).className = 'box' + (st.hot === b ? ' hot' + (st.fail ? ' fail' : '') : '');
+    });
+
+    $('log').innerHTML = st.log.length ? st.log.map(function (e) {
+      return '<div class="entry"><span class="pill ' + e.kind + '">' + esc(e.pill) + '</span><div><p>' + esc(e.text) + '</p>' +
+        (e.msg ? '<pre>' + hl(e.msg) + '</pre>' : '') + '</div></div>';
+    }).join('') : '<div class="entry"><span class="pill info">start</span><div><p>Click the AWS tile to begin.</p></div></div>';
+  }
+
+  // Delegated clicks for the generated buttons.
+  $('groups').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-g]'); if (!b) return;
+    var id = b.dataset.g; st.on[id] = !st.on[id];
+    var g = GROUPS.filter(function (x) { return x.id === id; })[0];
+    st.offered = null; st.picked = null; st.hot = 'entra'; st.fail = false;
+    add('info', 'group', (st.on[id] ? 'Added alice to ' : 'Removed alice from ') + g.name + '. Click the tile again for a new assertion.' +
+      (st.creds ? ' Credentials already issued keep working until they expire.' : ''), '');
+    render();
+    var again = $('groups').querySelector('[data-g="' + id + '"]'); if (again) again.focus();
+  });
+  $('picker').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-pick]'); if (!b) return;
+    st.picked = b.dataset.pick; render();
+    var again = $('picker').querySelector('[data-pick="' + st.picked + '"]'); if (again) again.focus();
+  });
+  $('b-signin').addEventListener('click', function () {
+    var g = GROUPS.filter(function (x) { return x.id === st.picked; })[0];
+    if (g) assume(g); render();
+  });
+  $('t-trust').addEventListener('click', function () { st.badTrust = !st.badTrust; render(); });
+  $('t-aud').addEventListener('click', function () { st.badAud = !st.badAud; render(); });
+  var ds = $('dur').querySelectorAll('button');
+  for (var i = 0; i < ds.length; i++) ds[i].addEventListener('click', function (e) {
+    st.dur = +e.currentTarget.dataset.d; render();
+  });
+  $('b-tile').addEventListener('click', function () { tile(); render(); });
+  $('b-who').addEventListener('click', function () { whoami(); render(); });
+  $('b-ls').addEventListener('click', function () { ls(); render(); });
+  $('b-skip').addEventListener('click', function () { skip(); render(); });
+  $('b-revoke').addEventListener('click', function () { revoke(); render(); });
+  $('b-reset').addEventListener('click', function () { st = fresh(); render(); });
+
+  // Sped-up clock: only runs while there are live credentials.
+  setInterval(function () {
+    if (st.creds && !expired()) { st.now += 250 * SPEED; renderClock(); }
+  }, 250);
+
+  window.__lab = { st: function () { return st; } };
+
+  // Open in a realistic state: alice is in two groups and has clicked the tile.
+  tile();
+  render();
+})();
+</script>
+<script type="text/plain" id="learn-prompt">
+I am learning AWS STS and IAM roles, as used when signing in to AWS through Entra ID with SAML. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
+
+Cover exactly these points:
+1. Roles vs users: an IAM role has no password and no long-term access keys. It has a trust policy (who may assume it) and permission policies (what it may do). Federated users never get an IAM user; they assume a role. Long-term IAM user keys start with AKIA, temporary STS keys start with ASIA.
+2. The trust policy for SAML federation: Principal {"Federated": "arn:aws:iam::111122223333:saml-provider/EntraID"}, Action sts:AssumeRoleWithSAML, and a Condition StringEquals {"SAML:aud": "https://signin.aws.amazon.com/saml"}. The saml-provider is an IAM SAML identity provider in that account holding Entra's metadata and signing certificate. AWS takes SAML:aud from the assertion's Recipient field.
+3. The flow on the wire: click the AWS tile in My Apps, Entra signs a SAML assertion and the browser POSTs it to https://signin.aws.amazon.com/saml. The user picks an account and role. AWS sign-in then calls STS AssumeRoleWithSAML with RoleArn, PrincipalArn (the saml-provider ARN) and SAMLAssertion; that call is not signed with AWS keys because the signed assertion is the proof. STS checks the signature, expiry, and the role's trust policy.
+4. The response: Credentials (AccessKeyId, SecretAccessKey, SessionToken, Expiration) and AssumedRoleUser with an ARN like arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com. The console gives the browser its own console session cookie. From the CLI the same values are AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN, and aws sts get-caller-identity returns the assumed-role ARN.
+5. Group to role mapping: each Entra group assigned to the AWS enterprise app maps to one value of the https://aws.amazon.com/SAML/Attributes/Role attribute (role ARN plus provider ARN). Several values make AWS show the role picker, grouped by account; one value skips the picker. A user in no assigned group is not assigned to the app at all. The picker lists accounts and roles; a VPC is a network inside an account, not something you pick there.
+6. Session duration and expiry: the default is 1 hour; the IdP can ask for up to the role's MaxSessionDuration (12 hours at most) with the SessionDuration SAML attribute. After expiry calls fail with ExpiredToken and you sign in again. Changing someone's Entra groups does not cut off credentials already issued.
+7. Revocation: the user cannot log out temporary credentials early, but an admin can use "Revoke active sessions" on the role, which adds a deny policy on tokens whose aws:TokenIssueTime is before now. A fresh sign-in gets new tokens that still work. sts get-caller-identity needs no permissions, so it still works after a revoke.
+8. The common failures: a role whose trust policy names a different provider gives AccessDenied "Not authorized to perform sts:AssumeRoleWithSAML", and so does an assertion whose SAML:aud does not match the trust policy's condition.
+
+Use real examples (API calls, JSON policies and responses, AWS CLI output) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
+</body>
+</html>

@@ -35,7 +35,8 @@ if (!BASE) {
 const ROOT_PATH = new URL(BASE).pathname;
 
 const debugPort = 9300 + Math.floor(Math.random() * 200);
-children.push(spawn(BROWSER, ["--headless=new", "--disable-gpu", `--remote-debugging-port=${debugPort}`,
+children.push(spawn(BROWSER, ["--headless=new", "--disable-gpu", "--disable-extensions", "--disable-background-timer-throttling",
+  "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", `--remote-debugging-port=${debugPort}`,
   `--user-data-dir=${mkdtempSync(join(tmpdir(), "browser-"))}`, "--window-size=1200,900", "about:blank"], { stdio: "ignore" }));
 let targets;
 for (let i = 0; i < 75 && !targets; i++) { await sleep(200); try { targets = await (await fetch(`http://localhost:${debugPort}/json`)).json(); } catch {} }
@@ -138,7 +139,7 @@ for (const t of topics) {
   await openDialog();
   const st = await evaluate(`(() => { const d = document.querySelector('.lp-dialog'); if (!d) return null;
     const t = d.querySelector('.lp-text').value, h1 = document.querySelector('header h1').textContent.toLowerCase();
-    const words = h1.split(/\\s+/).filter(w => w.length > 4);
+    const stop = ['and', 'the', 'for', 'with', 'end']; const words = h1.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.includes(w));
     return { open: d.open, modal: d.matches(':modal'), len: t.length, mentionsTopic: words.some(w => t.toLowerCase().includes(w)),
       teaching: t.includes('How to teach me') && t.includes('5-question quiz'), entities: /&(lt|gt|amp);/.test(t) }; })()`);
   check(`${t}: click opens modal with this page's prompt`, !!st && st.open && st.modal && st.len > 500 && st.mentionsTopic && st.teaching && !st.entities, JSON.stringify(st));
