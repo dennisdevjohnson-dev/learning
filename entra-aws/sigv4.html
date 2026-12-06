@@ -353,9 +353,20 @@ textarea { resize: vertical; min-height: 2.6em; }
     return out.replace(/[!'()*]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); });
   }
   function safeDecode(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
-  function encodePath(path, times) {
+  // Every service except S3 signs a normalized path (RFC 3986): drop "." and empty
+  // segments, resolve "..", keep a trailing slash. S3 signs the path exactly as sent.
+  function normalizePath(path) {
+    var out = [];
+    path.split('/').forEach(function (seg) {
+      if (seg === '' || seg === '.') return;
+      if (seg === '..') out.pop(); else out.push(seg);
+    });
+    return '/' + out.join('/') + (out.length && /\/\.{0,2}$/.test(path) ? '/' : '');
+  }
+  function encodePath(path, times, normalize) {
     if (!path) path = '/';
     if (path.charAt(0) !== '/') path = '/' + path;
+    if (normalize) path = normalizePath(path);
     return path.split('/').map(function (seg) {
       var v = safeDecode(seg);
       for (var i = 0; i < times; i++) v = uriEncode(v);
@@ -391,7 +402,7 @@ textarea { resize: vertical; min-height: 2.6em; }
       o.canonHeaders = canon.map(function (h) { return h[0] + ':' + h[1]; });
       o.signedHeaders = canon.map(function (h) { return h[0]; }).join(';');
       // S3 encodes each path segment once; every other service encodes it twice.
-      o.canonUri = encodePath(r.path, r.service === 's3' ? 1 : 2);
+      o.canonUri = r.service === 's3' ? encodePath(r.path, 1, false) : encodePath(r.path, 2, true);
       o.canonQuery = canonicalQuery(r.query);
       o.canonical = [r.method, o.canonUri, o.canonQuery, o.canonHeaders.join('\n') + '\n', o.signedHeaders, ph].join('\n');
       return sha256(o.canonical);
@@ -552,14 +563,22 @@ textarea { resize: vertical; min-height: 2.6em; }
     if (!useToken) r.token = '';
     return r;
   }
+  function clearBench() {
+    lines('cr-lines', []); lines('sts-lines', []);
+    ['cr-hash', 'k-date', 'k-region', 'k-service', 'k-signing', 'sig'].forEach(function (id) { $(id).textContent = '—'; });
+    $('signed-req').textContent = '(not signed: fix the input above)';
+    $('k-note').textContent = '';
+    document.body.removeAttribute('data-sig');
+  }
   function renderBench() {
     var r = readBench(), my = ++seq, st = $('bench-status');
     if (!/^\d{8}T\d{6}Z$/.test(r.amzDate)) {
+      clearBench();
       st.className = 'bench-status err';
       st.textContent = 'X-Amz-Date must look like 20150830T123600Z (UTC, basic ISO 8601). AWS would reject this request.';
       return Promise.resolve();
     }
-    if (!r.secret) { st.className = 'bench-status err'; st.textContent = 'Enter a (fake) secret access key to sign with.'; return Promise.resolve(); }
+    if (!r.secret) { clearBench(); st.className = 'bench-status err'; st.textContent = 'Enter a (fake) secret access key to sign with.'; return Promise.resolve(); }
     return sign(r).then(function (o) {
       if (my !== seq) return;
       var cr = [['method', r.method], ['canonical URI', o.canonUri], ['canonical query', o.canonQuery]];

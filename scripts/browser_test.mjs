@@ -139,8 +139,11 @@ for (const t of topics) {
   await openDialog();
   const st = await evaluate(`(() => { const d = document.querySelector('.lp-dialog'); if (!d) return null;
     const t = d.querySelector('.lp-text').value, h1 = document.querySelector('header h1').textContent.toLowerCase();
+    // The prompt's own topic clause ("I am learning <topic>,") must name every title word.
+    // Only that clause counts: the series line lists every page, so it would match anything.
+    const intro = ((t.match(/I am learning ([^,:]*?)(?:,|:|\\. Act)/i) || [])[1] || '').toLowerCase();
     const stop = ['and', 'the', 'for', 'with', 'end']; const words = h1.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.includes(w));
-    return { open: d.open, modal: d.matches(':modal'), len: t.length, mentionsTopic: words.some(w => t.toLowerCase().includes(w)),
+    return { open: d.open, modal: d.matches(':modal'), len: t.length, intro, mentionsTopic: words.length > 0 && words.every(w => intro.includes(w.slice(0, 5))),
       teaching: t.includes('How to teach me') && t.includes('5-question quiz'), entities: /&(lt|gt|amp);/.test(t) }; })()`);
   check(`${t}: click opens modal with this page's prompt`, !!st && st.open && st.modal && st.len > 500 && st.mentionsTopic && st.teaching && !st.entities, JSON.stringify(st));
 

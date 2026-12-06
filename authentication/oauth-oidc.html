@@ -505,6 +505,7 @@ Content-Type: application/json
   var pk = { code: null };
 
   async function updateChallenge() {
+    if (!subtle) return; // the no-WebCrypto notice below stays in place
     var v = $('verifier').value, ok = validVerifier(v);
     $('verifier').setAttribute('aria-invalid', String(!ok));
     $('verifier-warn').textContent = ok ? '' : 'Not a valid verifier: RFC 7636 needs 43 to 128 characters from A–Z a–z 0–9 - . _ ~ (length now ' + v.length + ').';
@@ -530,6 +531,7 @@ Content-Type: application/json
     return 'HTTP/1.1 400 Bad Request\nContent-Type: application/json\n\n{\n  "error": "invalid_grant",\n  "error_description": "' + desc + '"\n}';
   }
   async function redeem(code, verifier, who) {
+    if (!subtle) return 'This part needs WebCrypto (crypto.subtle), which browsers only offer over HTTPS or localhost.';
     var rec = idp.codes[code], head = tokenReq(code, verifier, who);
     if (!rec) return head + invalidGrant('Unknown authorization code.');
     if (rec.used) return head + invalidGrant('The provided authorization code has already been redeemed. Codes are single-use.');

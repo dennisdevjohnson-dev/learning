@@ -791,7 +791,7 @@ Cache-Control: no-store
     });
   }
   $('lb-send').addEventListener('click', async function () {
-    var s = lb.next, my = ++lbSeq;
+    var s = lb.next, my = lbSeq;
     lb.next = s === 'A' ? 'B' : 'A';
     if (!bench.ok) { lbLog.add('bad', '401', 'No valid token in the bench to send.'); renderLb(s, true); return; }
     var r = await verifyHS(bench.token, $('secret').value);
@@ -909,7 +909,7 @@ Cache-Control: no-store
     var input = b64uStr(JSON.stringify(header)) + '.' + b64uStr(JSON.stringify(payload));
     var sig = b64u(new Uint8Array(await subtle.sign(RSA, kp.privateKey, enc.encode(input))));
     if (my !== rsSeq) return;
-    rs = { ready: true, pub: kp.publicKey, kid: kid, payload: payload, token: input + '.' + sig, jwk: jwk };
+    rs = { ready: true, pub: kp.publicKey, priv: kp.privateKey, kid: kid, payload: payload, token: input + '.' + sig, jwk: jwk };
     $('rs-priv').innerHTML = 'RSA 2048 · d, p, q: <span class="cred">••••••••</span> (never published)';
     $('rs-tok').innerHTML = color(rs.token);
     $('rs-jwks').textContent = 'GET https://login.microsoftonline.com/' + TENANT + '/discovery/v2.0/keys\n\n' +
@@ -926,11 +926,15 @@ Cache-Control: no-store
     if (!good) { checks.push({ ok: false, text: 'RSA signature check with the public key failed: header.payload is not what the issuer signed' }); why = 'The signature is invalid'; }
     else {
       checks.push({ ok: true, text: 'RSA signature verified with the public key' });
-      if (nowS() >= p.exp) { checks.push({ ok: false, text: 'exp is in the past' }); why = 'The access token expired'; }
-      else { checks.push({ ok: true, text: 'exp, iss (Entra tenant) and aud (this API) match' }); ok = true; }
+      var wantIss = 'https://login.microsoftonline.com/' + TENANT + '/v2.0', wantAud = 'api://reports.example.com';
+      if (p.iss !== wantIss) { checks.push({ ok: false, text: 'iss is ' + p.iss + ', not this Entra tenant' }); why = 'Wrong issuer'; }
+      else if (p.aud !== wantAud) { checks.push({ ok: false, text: 'aud is ' + p.aud + ', not this API' }); why = 'Token is for a different audience'; }
+      else if (nowS() >= p.exp) { checks.push({ ok: false, text: 'exp is in the past' }); why = 'The access token expired'; }
+      else { checks.push({ ok: true, text: 'iss is this Entra tenant, aud is this API, and exp is in the future' }); ok = true; }
     }
     return { checks: checks, ok: ok, why: why, payload: p };
   }
+  window.__jwtRs = { verify: function (t) { return rsVerify(t); }, state: function () { return rs; } };
   async function rsCheck(tamper) {
     if (!rs.ready) return;
     var my = rsSeq, token = rs.token;

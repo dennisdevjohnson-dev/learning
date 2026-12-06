@@ -559,8 +559,10 @@ s3:DeleteObject	implicitDeny</pre>
     return n;
   }
   function inCidr(ip, cidr) {
-    var parts = String(cidr).split('/'), base = ip4(parts[0]), bits = parts.length > 1 ? +parts[1] : 32;
-    if (base === null || !(bits >= 0 && bits <= 32) || parts.length > 2) throw new Error('"' + cidr + '" is not an IPv4 CIDR');
+    var parts = String(cidr).split('/'), base = ip4(parts[0]);
+    var ok = parts.length === 1 || (parts.length === 2 && /^\d{1,2}$/.test(parts[1]) && +parts[1] <= 32);
+    if (base === null || !ok) throw new Error('"' + cidr + '" is not an IPv4 CIDR');
+    var bits = parts.length === 2 ? +parts[1] : 32;
     if (ip === null) return false;
     var size = Math.pow(2, 32 - bits);
     return Math.floor(ip / size) === Math.floor(base / size);
@@ -654,14 +656,18 @@ s3:DeleteObject	implicitDeny</pre>
     if (!conditionsHold(s.Condition, ctx)) return null;
     return who;
   }
+  // A statement naming the role directly outranks one that only names the account,
+  // so keep looking after an 'account' match in case a later statement names the role.
   function findMatch(pol, effect, req, ctx) {
+    var accountMatch = null;
     for (var i = 0; i < pol.statements.length; i++) {
       var s = pol.statements[i];
       if (s.Effect !== effect) continue;
       var who = statementMatches(s, req, ctx, pol.kind);
-      if (who) return { kind: pol.kind, stmt: s, index: i, who: who };
+      if (who === 'direct') return { kind: pol.kind, stmt: s, index: i, who: who };
+      if (who && !accountMatch) accountMatch = { kind: pol.kind, stmt: s, index: i, who: who };
     }
-    return null;
+    return accountMatch;
   }
   function serviceOf(action) { return String(action).split(':')[0].toLowerCase(); }
   function bucketOf(resource) { var m = /^arn:aws:s3:::([^/]+)/.exec(resource); return m ? m[1] : null; }
@@ -947,7 +953,10 @@ s3:DeleteObject	implicitDeny</pre>
     v.setAttribute('data-sid', out.match && out.match.stmt.Sid || '');
     if (out.decision === 'error') {
       var errs = Object.keys(out.errors).map(function (k) { return (KIND_LABEL[k] || 'Condition') + ': ' + out.errors[k]; });
-      v.innerHTML = '<span class="pill info">cannot evaluate</span><p>AWS would reject this policy when you saved it. Fix it first.</p><pre>' + esc(errs.join('\n')) + '</pre>';
+      var labOnly = errs.some(function (e) { return /not supported in this lab/.test(e); });
+      v.innerHTML = '<span class="pill info">cannot evaluate</span><p>' + (labOnly
+        ? 'This lab only understands a subset of the policy language. AWS may accept this policy; the lab just cannot evaluate it. Remove the unsupported part to continue.'
+        : 'AWS would reject this policy when you saved it. Fix it first.') + '</p><pre>' + esc(errs.join('\n')) + '</pre>';
       paintFlow($('flow-lab'), {});
       return;
     }
