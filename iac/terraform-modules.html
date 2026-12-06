@@ -218,7 +218,7 @@ input[type="number"] { font: 500 .9rem var(--mono); padding: 8px 10px; border-ra
 
 module "logs_bucket" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "~&gt; 4.0"                     <span class="dim"># registry</span>
+  version = "~&gt; 5.0"                     <span class="dim"># registry; v5 is built for AWS provider v6</span>
 
   bucket = "example-logs-111122223333"
 }
@@ -229,7 +229,7 @@ module "shared" {
       <div class="panel">
         <ul class="points">
           <li><strong>Local</strong> modules are folders in your repo. They change when your code changes.</li>
-          <li><strong>Registry</strong> modules come from registry.terraform.io or a private registry. Pin them with <code>version</code>: <code>~&gt; 4.0</code> allows any 4.x but not 5.0.</li>
+          <li><strong>Registry</strong> modules come from registry.terraform.io or a private registry. Pin them with <code>version</code>: <code>~&gt; 5.0</code> allows any 5.x but not 6.0. A module declares its own provider requirements, so pick a module version that supports the provider version your root module uses.</li>
           <li><strong>Git</strong> sources pin with <code>?ref=</code> a tag. <code>version</code> only works for registry modules.</li>
           <li>Run <code>terraform init</code> after you add a module or change its source or version. Unpinned modules change under you.</li>
         </ul>
@@ -320,16 +320,10 @@ module "shared" {
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   /* ---------- Plan renderer (Terraform 1.x layout) ---------- */
-  var K = '(known after apply)';
   function q(v) { return typeof v === 'string' ? '"' + v + '"' : String(v); }
-  function ch(a, b) { return a + ' -> ' + b; }
   function sp(n) { return new Array(n + 1).join(' '); }
   function pad(s, n) { return s + sp(Math.max(0, n - s.length)); }
   function A(s, k, v) { return { s: s, k: k, v: v }; }
-  function E(s, k, v) { return { s: s, k: k, v: v }; }
-  function M(s, k, entries, end) { return { s: s, k: k, map: entries, end: end || '' }; }
-  function B(s, k, rows) { return { s: s, k: k, rows: rows }; }
-  function C(c) { return { c: c }; }
   function rowsOut(rows, base, out) {
     var w = 0;
     rows.forEach(function (r) { if (!r.c && !r.rows) w = Math.max(w, r.k.length); });
@@ -344,33 +338,6 @@ module "shared" {
         out.push(sp(base + 2) + '}' + r.end);
       } else out.push(sp(base) + r.s + ' ' + pad(r.k, w) + ' = ' + r.v);
     });
-  }
-  var PHRASE = { create: 'will be created', update: 'will be updated in-place', replace: 'must be replaced', 'delete': 'will be destroyed' };
-  var SIGN = { create: '  + ', update: '  ~ ', replace: '-/+ ', 'delete': '  - ' };
-  function resText(a) {
-    var out = ['  # ' + a.type + '.' + a.name + ' ' + PHRASE[a.act]];
-    if (a.why) out.push('  # ' + a.why);
-    out.push(SIGN[a.act] + 'resource "' + a.type + '" "' + a.name + '" {');
-    rowsOut(a.rows, 6, out);
-    out.push('    }');
-    return out.join('\n');
-  }
-  function counts(acts) {
-    var n = { add: 0, chg: 0, del: 0 };
-    acts.forEach(function (a) {
-      if (a.act === 'create' || a.act === 'replace') n.add++;
-      if (a.act === 'delete' || a.act === 'replace') n.del++;
-      if (a.act === 'update') n.chg++;
-    });
-    return n;
-  }
-  function summary(acts) { var n = counts(acts); return 'Plan: ' + n.add + ' to add, ' + n.chg + ' to change, ' + n.del + ' to destroy.'; }
-  var NOCHANGES = 'No changes. Your infrastructure matches the configuration.\n\nTerraform has compared your real infrastructure against your configuration\nand found no differences, so no changes are needed.';
-  var LEGEND = [['create', '  + create'], ['update', '  ~ update in-place'], ['delete', '  - destroy'], ['replace', '-/+ destroy and then create replacement']];
-  function planBody(acts) {
-    var out = 'Terraform used the selected providers to generate the following execution\nplan. Resource actions are indicated with the following symbols:\n';
-    LEGEND.forEach(function (l) { if (acts.some(function (a) { return a.act === l[0]; })) out += l[1] + '\n'; });
-    return out + '\nTerraform will perform the following actions:\n\n' + acts.map(resText).join('\n\n') + '\n\n' + summary(acts);
   }
   function colorize(text) {
     return text.split('\n').map(function (l) {
@@ -651,7 +618,7 @@ Cover exactly these points:
 4. Using them in resources: var.* and local.*, count = var.instance_count giving addresses like aws_instance.app[0], and count = var.versioning ? 1 : 0 to make a resource optional.
 5. Outputs: output blocks with value (and description or sensitive = true, which shows <sensitive>). terraform output and terraform output -raw NAME print them in the root module, and a caller reads a child module's outputs as module.NAME.OUTPUT.
 6. Modules: a module is a folder of .tf files with variables, locals, resources and outputs, and the folder you run terraform in is the root module. A module block has a source and passes inputs as arguments. Resource addresses get a prefix, such as module.dev.aws_s3_bucket.this.
-7. Module sources and version pinning: local paths (./modules/app-env), registry modules with a version constraint (for example terraform-aws-modules/s3-bucket/aws with version = "~> 4.0", which allows 4.x but not 5.0), and git sources pinned with ?ref=; version only works for registry modules. Run terraform init after adding a module or changing its source or version.
+7. Module sources and version pinning: local paths (./modules/app-env), registry modules with a version constraint (for example terraform-aws-modules/s3-bucket/aws with version = "~> 5.0", which allows 5.x but not 6.0, and must be compatible with the AWS provider version the root module uses), and git sources pinned with ?ref=; version only works for registry modules. Run terraform init after adding a module or changing its source or version.
 8. Environments: the same module for dev and prod with different inputs, either as two module blocks in one root (one state, and one apply covers both, so an error in one stops the plan for both) or as one root per environment (envs/dev, envs/prod) with its own terraform.tfvars, its own backend key and state, and possibly its own AWS role. S3 bucket names are global, so two environments must not end up with the same bucket name.
 9. Workspaces, briefly: terraform workspace new prod and terraform.workspace give a separate state per workspace in the same backend, but with the same credentials, and the current workspace isn't visible in the code or the review, so it is easy to apply to the wrong one. They don't suit environments that need separate credentials or access controls.
 

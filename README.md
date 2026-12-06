@@ -45,5 +45,6 @@ Plain static HTML with no build step. GitHub Pages serves `main` from the repo r
 python3 -I scripts/check_site.py .    # links resolve; every explainer has back link + Learn prompt
 node scripts/browser_test.mjs         # headless Chrome/Edge: navigation, controls, Learn prompt
 BASE=https://dennisdevjohnson-dev.github.io/learning/ node scripts/browser_test.mjs   # same, against the live site
+node scripts/iac_lab_test.mjs         # Terraform labs: plan/apply, locking, drift, modules scenarios
 python3 -m http.server -d . 8000      # preview at http://localhost:8000/
 ```

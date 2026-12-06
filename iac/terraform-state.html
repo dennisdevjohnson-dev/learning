@@ -648,10 +648,10 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
   function aliceFix() {
     var orders = roleAddr('orders_app');
     L.alice = '$ git pull origin main   # now has billing_app too\n\n$ terraform import aws_iam_role.orders_app orders-app\n' +
-      'Acquiring state lock. This may take a few moments...\n' +
+      (L.lock ? 'Acquiring state lock. This may take a few moments...\n' : '') +
       orders + ': Importing from ID "orders-app"...\n' + orders + ': Import prepared!\n  Prepared aws_iam_role for import\n' +
       orders + ': Refreshing state... [id=orders-app]\n\nImport successful!\n\nThe resources that were imported are shown above. These resources are now in\n' +
-      'your Terraform state and will henceforth be managed by Terraform.\n\nReleasing state lock. This may take a few moments...\n\n$ terraform plan\n' +
+      'your Terraform state and will henceforth be managed by Terraform.\n\n' + (L.lock ? 'Releasing state lock. This may take a few moments...\n\n' : '') + '$ terraform plan\n' +
       refreshOf([BID, roleAddr('billing_app'), orders]) + '\n\n' + NOCHANGES;
     lg('09:15:00', 'Alice merges Bob\'s change and imports orders-app into state (serial 9). The plan now says No changes.', 'good');
     L.state = [BID, roleAddr('billing_app'), orders]; L.serial = 9; L.phase = 'fixed';
@@ -752,7 +752,12 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
   function dApply() {
     var acts = dPlan(), lines = [];
     var text = '$ terraform apply\n' + dPlanText();
-    if (!acts.length) { D.last = { text: text + '\n\nApply complete! Resources: 0 added, 0 changed, 0 destroyed.', sum: 'Apply complete! Resources: 0 added, 0 changed, 0 destroyed.' }; return; }
+    if (!acts.length) {
+      // Even with nothing to change, apply saves the refreshed real values into state.
+      if (!D.lost && D.real.exists) D.state = { tags: clone(D.real.tags), ver: D.real.ver };
+      D.last = { text: text + '\n\nApply complete! Resources: 0 added, 0 changed, 0 destroyed.', sum: 'Apply complete! Resources: 0 added, 0 changed, 0 destroyed.' };
+      return;
+    }
     acts.forEach(function (a) {
       var addr = a.type + '.' + a.name;
       if (a.act === 'create') lines.push(addr + ': Creating...', addr + ': Creation complete after 2s [id=' + BUCKET + ']');
@@ -793,9 +798,10 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
       $('d-sum').className = 'status add';
     } else {
       $('d-out').innerHTML = colorize('$ terraform plan\n' + dPlanText());
-      $('d-sum').textContent = (acts.length ? summary(acts) : 'No changes.') + (dDrift().length && acts.length ? ' Drift detected.' : '') +
+      var drift = dDrift();
+      $('d-sum').textContent = (acts.length ? summary(acts) : 'No changes.') + (drift.length && acts.length ? ' Drift detected.' : '') +
         (D.lost ? ' The state is gone, so Terraform thinks nothing exists.' : '');
-      $('d-sum').className = 'status ' + (D.lost || dDrift().length ? 'bad' : acts.length ? 'add' : 'ok');
+      $('d-sum').className = 'status ' + (D.lost || (drift.length && acts.length) ? 'bad' : acts.length ? 'add' : 'ok');
     }
     $('d-tag').disabled = !r.exists || 'CostCenter' in r.tags;
     $('d-suspend').disabled = !r.exists || r.ver !== 'Enabled';

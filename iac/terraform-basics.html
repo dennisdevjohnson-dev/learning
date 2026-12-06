@@ -532,8 +532,9 @@ resource "aws_instance" "web" {
     if (r.ver) out.push(VID + ': Refreshing state... [id=' + r.ver.bucket + ']');
     return out;
   }
-  function planText(c, r) {
-    var acts = plan(c, r), ref = refreshLines(r), head = ref.length ? ref.join('\n') + '\n\n' : '';
+  function planText(c, r, acts) {
+    acts = acts || plan(c, r);
+    var ref = refreshLines(r), head = ref.length ? ref.join('\n') + '\n\n' : '';
     if (!acts.length) return head + NOCHANGES;
     return head + planBody(acts) + '\n\n' + new Array(78).join('─') +
       '\n\nNote: You didn\'t use the -out option to save this plan, so Terraform can\'t\nguarantee to take exactly these actions if you run "terraform apply" now.';
@@ -580,7 +581,7 @@ resource "aws_instance" "web" {
     if (ia && ia.act === 'update') { out.push(IID + ': Modifying... [id=' + r.inst.id + ']', IID + ': Still modifying... [id=' + r.inst.id + ', 10s elapsed]',
       IID + ': Modifications complete after 32s [id=' + r.inst.id + ']'); r.inst.type = c.type; n.chg++; }
 
-    var sum = errs.length ? 'Apply stopped with an error. Some changes were made, some were not.'
+    var sum = errs.length ? (destroyAll ? 'Destroy' : 'Apply') + ' stopped with an error. Some changes were made, some were not.'
       : destroyAll ? 'Destroy complete! Resources: ' + n.del + ' destroyed.'
       : 'Apply complete! Resources: ' + n.add + ' added, ' + n.chg + ' changed, ' + n.del + ' destroyed.';
     var prompt = destroyAll
@@ -604,8 +605,8 @@ resource "aws_instance" "web" {
     return { c: c, r0: r0, applied: applied, after: applied.r, destroyed: destroyed };
   })();
   var INIT = '$ terraform init\nInitializing the backend...\nInitializing provider plugins...\n' +
-    '- Finding hashicorp/aws versions matching "~> 6.0"...\n- Installing hashicorp/aws v6.0.0...\n' +
-    '- Installed hashicorp/aws v6.0.0 (signed by HashiCorp)\nTerraform has created a lock file .terraform.lock.hcl to record the provider\n' +
+    '- Finding hashicorp/aws versions matching "~> 6.0"...\n- Installing hashicorp/aws v6.x.y...   # the newest 6.x release, recorded in the lock file\n' +
+    '- Installed hashicorp/aws v6.x.y (signed by HashiCorp)\nTerraform has created a lock file .terraform.lock.hcl to record the provider\n' +
     'selections it made above. Include this file in your version control repository\nso that Terraform can guarantee to make the same selections by default when\n' +
     'you run "terraform init" in the future.\n\nTerraform has been successfully initialized!';
   var steps = [
@@ -673,7 +674,7 @@ resource "aws_instance" "web" {
     $('code').textContent = hclFor(cfg);
     if (ok) {
       var acts = plan(cfg, acct);
-      $('plan-out').innerHTML = colorize('$ terraform plan\n\n' + planText(cfg, acct));
+      $('plan-out').innerHTML = colorize('$ terraform plan\n\n' + planText(cfg, acct, acts));
       $('plan-sum').textContent = acts.length ? summary(acts) : 'No changes. Your infrastructure matches the configuration.';
       $('plan-sum').className = 'status ' + (acts.length ? 'add' : 'ok');
     } else {
