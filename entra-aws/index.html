@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entra ID → AWS · Learning</title>
+<meta name="description" content="How signing in to Entra ID turns into AWS roles, temporary credentials, signed requests and policy decisions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<main>
+  <header>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Home</a> / Entra ID → AWS</nav>
+    <h1>Entra ID → AWS</h1>
+    <p class="lede">What happens between signing in at My Apps and running a command in AWS. Start with the <a href="../authentication/">Authentication</a> section, then read these in order; the last one puts it all together.</p>
+  </header>
+
+  <ol class="cards">
+    <li>
+      <a class="card" href="sts-roles.html">
+        <span class="num">1</span>
+        <h2>AWS STS and IAM Roles</h2>
+        <p>How STS turns an Entra SAML assertion into temporary role credentials: trust policies, groups to roles, the role picker, and expiry.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="sigv4.html">
+        <span class="num">2</span>
+        <h2>Signature Version 4 (SigV4)</h2>
+        <p>Every AWS API call is signed, and the secret never travels. Build a real signature, then watch AWS reject tampered, replayed and expired requests.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="iam-policy.html">
+        <span class="num">3</span>
+        <h2>IAM Policy Evaluation</h2>
+        <p>Signed in is not the same as allowed. A live evaluator shows how denies, SCPs, resource and identity policies decide each request.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="entra-to-aws.html">
+        <span class="num">4</span>
+        <h2>Entra ID to AWS, End to End</h2>
+        <p>Follow one sign-in from My Apps through SAML, STS and SigV4 to an IAM decision, and learn where it breaks and what to check.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+  </ol>
+
+  <footer><a href="../">← All sections</a></footer>
+</main>
+</body>
+</html>

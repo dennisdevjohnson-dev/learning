@@ -13,5 +13,6 @@ A static site of learning explainers, served by GitHub Pages from `main` at the 
 - The home and section pages use `assets/site.css`. Explainers keep their own inline CSS and JS for their content, share the same design tokens and IBM Plex fonts, and load only the shared `assets/learn-prompt.css` and `.js`.
 - Every explainer has a `← <Section>` back link at the top of its `<header>`.
 - Every explainer has a Learn prompt. `assets/learn-prompt.js` adds the `– Learn prompt` link beside the `<h1>` and appends the shared teaching instructions. The page's `<script type="text/plain" id="learn-prompt">` holds only the topic-specific points. Those must cover exactly what that page teaches, so update them whenever the page content changes.
-- When you add or remove a topic, update the topic count on its home page card.
+- When you add or remove a topic, update the topic count on its home page card. Auth and Entra ID → AWS topics also appear in the home page learning path, in each explainer's `.next` strip, and in the series line of each Learn prompt; keep all three in the same order.
+- Use fake values only: AWS accounts 111122223333 / 444455556666, tenant GUID 00000000-0000-0000-0000-000000000000, alice@example.com, AWS documentation example keys.
 - The repo is public. Only general concepts go here, with nothing employer-specific.

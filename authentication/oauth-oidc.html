@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OAuth 2.0 and OpenID Connect</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a four-party wire diagram (browser, app, IdP, API) you step through,
+   then a PKCE bench with real SHA-256, a real RS256 ID token to validate, and a
+   break-it lab with a request log. Everything runs locally: no network calls. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --tok: #1d5fbf; --tok-bg: #e3edfc;
+  --idt: #5b3fb0; --idt-bg: #ece7fb;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --tok: #8ab8ff; --tok-bg: #172a47; --idt: #b9a4ff; --idt-bg: #2a2147;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --tok: #8ab8ff; --tok-bg: #172a47; --idt: #b9a4ff; --idt-bg: #2a2147;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+.cred { color: var(--cred); background: var(--cred-bg); padding: 0 .25em; border-radius: 3px; }
+.tok { color: var(--tok); background: var(--tok-bg); padding: 0 .25em; border-radius: 3px; }
+.idt { color: var(--idt); background: var(--idt-bg); padding: 0 .25em; border-radius: 3px; }
+.bad-t { color: var(--danger); background: var(--danger-bg); padding: 0 .25em; border-radius: 3px; }
+section { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.note { font-size: .88rem; color: var(--muted); }
+
+.roles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.roles .panel { display: flex; flex-direction: column; gap: 4px; }
+.roles .tag { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.roles p { font-size: .88rem; color: var(--muted); }
+
+.diagram { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.node { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; transition: stroke .2s; }
+.node.hot { stroke: var(--tok); stroke-width: 3; }
+.node-title { font: 600 15px var(--display); fill: var(--ink); }
+.node-sub { font: 400 11px var(--mono); fill: var(--muted); }
+.node-state { font: 600 11px var(--mono); fill: var(--cred); }
+.link { stroke: var(--line); stroke-width: 2; }
+.link.back { stroke-dasharray: 5 4; }
+.link-name { font: 500 10px var(--mono); fill: var(--muted); }
+.active { stroke: var(--tok); stroke-width: 3.5; }
+.arrowhead { fill: var(--tok); }
+.lbl-box { fill: var(--tok-bg); stroke: var(--tok); stroke-width: 1.2; }
+.lbl { font: 600 11px var(--mono); fill: var(--ink); }
+
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps button { font: 500 .85rem var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.steps button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.step-body { display: grid; grid-template-columns: 5fr 7fr; gap: 14px; align-items: start; }
+.step-body p { max-width: 46ch; }
+.step-body p + p { margin-top: 8px; }
+pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line);
+  font-size: .76rem; line-height: 1.55; overflow-x: auto; white-space: pre; min-width: 0; }
+pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.nav, .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row .label { font-size: .8rem; color: var(--muted); min-width: 92px; }
+.btn, .nav button { font: 600 .88rem var(--body); padding: 8px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn.ghost, .nav button.ghost { background: transparent; color: var(--ink); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.nav button:disabled, .btn:disabled { opacity: .35; cursor: default; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); flex-wrap: wrap; }
+.seg button { font: 500 .82rem var(--body); padding: 7px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.compare .panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.compare ul { margin: 0; padding-left: 1.1em; font-size: .9rem; display: flex; flex-direction: column; gap: 3px; }
+.rule { border-color: var(--idt); background: var(--idt-bg); font-weight: 500; }
+
+.bench { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.bench > .panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; color: var(--muted); min-width: 0; }
+input { font: 500 .85rem var(--mono); padding: 9px 10px; border-radius: 8px; width: 100%; min-width: 0;
+  border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+input[aria-invalid="true"] { border-color: var(--danger); }
+.kv { display: flex; flex-direction: column; gap: 2px; }
+.kv .tag { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.kv .val { font: 500 .85rem var(--mono); overflow-wrap: anywhere; }
+.down { color: var(--muted); font: 500 .78rem var(--mono); }
+.attacker { border-color: var(--danger); }
+.attacker h3 { color: var(--danger); }
+.warn { color: var(--danger); font-size: .85rem; }
+
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.checks li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: start; font-size: .88rem; }
+.checks li span.why { color: var(--muted); }
+.verdict { font: 600 .9rem var(--body); padding: 8px 10px; border-radius: 8px; }
+.verdict.ok { color: var(--safe); background: var(--safe-bg); }
+.verdict.bad { color: var(--danger); background: var(--danger-bg); }
+.jwt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.jwt-grid > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.status { display: flex; flex-wrap: wrap; gap: 6px 16px; font: 500 .8rem var(--mono); color: var(--muted); }
+.status b { color: var(--ink); font-weight: 600; }
+.log { display: flex; flex-direction: column; gap: 8px; }
+.entry { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+.pill { font: 600 .72rem var(--mono); padding: 3px 8px; border-radius: 999px; white-space: nowrap; text-align: center; }
+.pill.ok { color: var(--safe); background: var(--safe-bg); }
+.pill.bad { color: var(--danger); background: var(--danger-bg); }
+.pill.info { color: var(--tok); background: var(--tok-bg); }
+.entry p { font-size: .9rem; }
+.entry pre { margin: 6px 0 0; padding: 0; border: 0; background: none; font-size: .74rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.entry > div { min-width: 0; }
+
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--tok); background: var(--tok-bg); }
+.next i { font-style: normal; color: var(--muted); }
+@media (max-width: 760px) { .roles { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 680px) {
+  h1 { font-size: 1.7rem; }
+  .step-body, .compare, .bench, .jwt-grid, .facts { grid-template-columns: 1fr; }
+}
+@media (max-width: 420px) { .roles { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .node { transition: none; } }
+</style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
+</head>
+<body>
+<main>
+  <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Authentication</a>
+    <h1>OAuth 2.0 and OpenID Connect</h1>
+    <p class="lede">The app should never see your password. Instead it sends you to an identity provider such as Entra ID. You sign in <em>there</em>, and the app gets back a short-lived <span class="cred mono">code</span>, which it swaps for tokens: an <span class="idt mono">ID token</span> that says who you are, and an <span class="tok mono">access token</span> it can use to call an API.</p>
+  </header>
+
+  <section aria-labelledby="h-roles">
+    <h2 id="h-roles">Four parties</h2>
+    <div class="roles">
+      <div class="panel"><span class="tag">User</span><h3>alice, in a browser</h3><p>Owns the account. Types her password only at the IdP.</p></div>
+      <div class="panel"><span class="tag">Client</span><h3>The app</h3><p>app.example.com. Wants to know who alice is and to call an API for her. Never sees her password.</p></div>
+      <div class="panel"><span class="tag">Authorization server / IdP</span><h3>Entra ID</h3><p>login.microsoftonline.com. Checks the password and MFA, then issues codes and tokens.</p></div>
+      <div class="panel"><span class="tag">Resource server</span><h3>The API</h3><p>api.example.com. Accepts an access token made out to it, and nothing else.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-wire">
+    <h2 id="h-wire">On the wire: authorization code flow with PKCE</h2>
+    <div class="panel diagram">
+      <svg viewBox="0 0 720 300" role="img" aria-labelledby="svg-t">
+        <title id="svg-t">Browser, app, Entra ID and API. Redirects travel through the browser; the code-for-token swap is a direct back-channel call from the app to Entra ID.</title>
+        <defs>
+          <marker id="ah-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="arrowhead" d="M0 0 L10 5 L0 10 z"/></marker>
+        </defs>
+        <line class="link" x1="140" y1="200" x2="290" y2="84"/>
+        <line class="link" x1="190" y1="240" x2="275" y2="240"/>
+        <line class="link back" x1="360" y1="200" x2="360" y2="84"/>
+        <line class="link" x1="445" y1="240" x2="530" y2="240"/>
+        <text class="link-name" x="140" y="128" text-anchor="middle">front channel</text>
+        <text class="link-name" x="140" y="141" text-anchor="middle">(redirects)</text>
+        <text class="link-name" x="372" y="128">back channel</text>
+        <text class="link-name" x="372" y="141">(direct HTTPS)</text>
+        <line id="active" class="active" x1="0" y1="0" x2="0" y2="0" marker-start="url(#ah-end)" marker-end="url(#ah-end)"/>
+        <rect id="n-idp" class="node" x="270" y="14" width="180" height="70" rx="10"/>
+        <text class="node-title" x="360" y="38" text-anchor="middle">Entra ID (IdP)</text>
+        <text class="node-sub" x="360" y="54" text-anchor="middle">login.microsoftonline.com</text>
+        <text id="s-idp" class="node-state" x="360" y="72" text-anchor="middle"></text>
+        <rect id="n-browser" class="node" x="20" y="200" width="170" height="80" rx="10"/>
+        <text class="node-title" x="105" y="226" text-anchor="middle">Browser</text>
+        <text class="node-sub" x="105" y="243" text-anchor="middle">alice</text>
+        <text id="s-browser" class="node-state" x="105" y="263" text-anchor="middle"></text>
+        <rect id="n-app" class="node" x="275" y="200" width="170" height="80" rx="10"/>
+        <text class="node-title" x="360" y="226" text-anchor="middle">App (client)</text>
+        <text class="node-sub" x="360" y="243" text-anchor="middle">app.example.com</text>
+        <text id="s-app" class="node-state" x="360" y="263" text-anchor="middle"></text>
+        <rect id="n-api" class="node" x="530" y="200" width="170" height="80" rx="10"/>
+        <text class="node-title" x="615" y="226" text-anchor="middle">API (resource)</text>
+        <text class="node-sub" x="615" y="243" text-anchor="middle">api.example.com</text>
+        <text id="s-api" class="node-state" x="615" y="263" text-anchor="middle"></text>
+        <g id="lbl">
+          <rect id="lbl-box" class="lbl-box" x="0" y="0" width="10" height="24" rx="6"/>
+          <text id="lbl-text" class="lbl" x="0" y="0" text-anchor="middle"></text>
+        </g>
+      </svg>
+    </div>
+    <div class="steps" id="steps" role="group" aria-label="Steps"></div>
+    <div class="panel step-body">
+      <div id="step-text"></div>
+      <pre id="step-msg" aria-label="HTTP messages for this step"></pre>
+    </div>
+    <div class="nav">
+      <button type="button" class="ghost" id="prev">Back</button>
+      <button type="button" id="next">Next step</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-vs">
+    <h2 id="h-vs">OAuth vs OpenID Connect</h2>
+    <div class="compare">
+      <div class="panel">
+        <h3>OAuth 2.0: delegated <em>authorization</em></h3>
+        <p class="note">Lets the app call an API on alice's behalf, without her password.</p>
+        <ul>
+          <li>Output: an <span class="tok mono">access_token</span>, sent as <code>Authorization: Bearer …</code></li>
+          <li>Made out to one API: its <code>aud</code> (audience) is the API</li>
+          <li>Says what is allowed: scopes, for example <code>scp: "Reports.Read"</code></li>
+          <li>The API validates it. The app treats it as opaque: Entra ID does not promise its format to clients.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>OpenID Connect: <em>authentication</em> on top</h3>
+        <p class="note">Adds a standard answer to "who just signed in?". Triggered by the <code>openid</code> scope.</p>
+        <ul>
+          <li>Output: an <span class="idt mono">id_token</span>, a signed JWT about the user</li>
+          <li>Claims: <code>iss</code>, <code>sub</code>, <code>aud</code> = the app's client_id, <code>exp</code>, <code>iat</code>, <code>nonce</code>, <code>name</code>, <code>email</code></li>
+          <li>Discovery: <code>/.well-known/openid-configuration</code> lists the endpoints</li>
+          <li>JWKS: the IdP's public signing keys, picked by <code>kid</code></li>
+        </ul>
+      </div>
+    </div>
+    <div class="panel rule">The ID token is for the app, to learn who signed in. Never send it to an API. Send the access token, which is made out to that API.</div>
+    <pre class="wrap" aria-label="Discovery document, abridged">GET /00000000-0000-0000-0000-000000000000/v2.0/.well-known/openid-configuration HTTP/1.1
+Host: login.microsoftonline.com
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{
+  "issuer": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0",
+  "authorization_endpoint": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/oauth2/v2.0/authorize",
+  "token_endpoint": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/oauth2/v2.0/token",
+  "jwks_uri": "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/discovery/v2.0/keys",
+  "id_token_signing_alg_values_supported": ["RS256"],
+  ...
+}</pre>
+  </section>
+
+  <section aria-labelledby="h-bench">
+    <h2 id="h-bench">PKCE bench: real SHA-256 in your browser</h2>
+    <p class="note">PKCE (RFC 7636, say "pixie") ties the code to the app that asked for it. The app invents a secret <span class="cred mono">code_verifier</span>, sends only its hash in the authorize URL, and reveals the verifier when it redeems the code.</p>
+    <div class="bench">
+      <div class="panel">
+        <h3>The app</h3>
+        <label for="verifier">code_verifier (43 to 128 chars of A–Z a–z 0–9 - . _ ~)
+          <input id="verifier" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="verifier-warn">
+        </label>
+        <p class="warn" id="verifier-warn" aria-live="polite"></p>
+        <div class="row">
+          <button type="button" class="btn ghost" id="new-verifier">New random verifier</button>
+          <button type="button" class="btn ghost" id="rfc-vector">RFC 7636 test vector</button>
+        </div>
+        <span class="down">↓ code_challenge = BASE64URL(SHA-256(code_verifier))</span>
+        <div class="kv"><span class="tag">code_challenge (goes in the URL)</span><span class="val"><span class="tok" id="challenge"></span></span></div>
+        <div class="kv"><span class="tag">Authorize URL</span></div>
+        <pre class="wrap" id="auth-url" aria-label="Authorize URL"></pre>
+      </div>
+      <div class="panel attacker">
+        <h3>The token endpoint, and an attacker</h3>
+        <p class="note">Say a malicious app on the same phone registered the same redirect scheme, or the code leaked into a log. The attacker has the code but not the verifier, which never left the app.</p>
+        <div class="row">
+          <button type="button" class="btn" id="get-code">Sign in: get a code</button>
+        </div>
+        <div class="kv"><span class="tag">Code in the callback (the attacker sees it too)</span><span class="val"><span class="cred" id="code-val">none yet</span></span></div>
+        <div class="row">
+          <button type="button" class="btn danger" id="atk-none">Attacker: redeem, no verifier</button>
+          <button type="button" class="btn danger" id="atk-guess">Attacker: redeem, guessed verifier</button>
+          <button type="button" class="btn ghost" id="app-redeem">App: redeem with real verifier</button>
+        </div>
+        <pre class="wrap" id="redeem-out" aria-live="polite" aria-label="Token endpoint response"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-val">
+    <h2 id="h-val">Validate an ID token</h2>
+    <p class="note">These are real RS256 JWTs, signed by a key pair your browser just generated, playing the role of Entra ID's signing key. Pick a token and the app runs its five checks. Signature alone is not enough: a perfectly signed token for the wrong app, or from yesterday, must still be rejected.</p>
+    <div class="row">
+      <span class="label">ID token</span>
+      <div class="seg" role="group" aria-label="ID token to validate" id="variants"></div>
+    </div>
+    <div class="jwt-grid">
+      <div>
+        <div class="kv"><span class="tag">As received (header.payload.signature)</span></div>
+        <pre class="wrap" id="jwt-raw" aria-label="Compact JWT"></pre>
+        <div class="kv"><span class="tag">Decoded</span></div>
+        <pre class="wrap" id="jwt-dec" aria-label="Decoded JWT header and payload"></pre>
+      </div>
+      <div>
+        <div class="panel" style="display:flex;flex-direction:column;gap:10px">
+          <h3>The app's checklist</h3>
+          <ol class="checks" id="checks" aria-live="polite"></ol>
+          <div class="verdict" id="verdict"></div>
+        </div>
+        <div class="kv"><span class="tag">JWKS, fetched once from jwks_uri and cached</span></div>
+        <pre class="wrap" id="jwks" aria-label="JWKS"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-break">
+    <h2 id="h-break">Break it</h2>
+    <div class="panel" style="display:flex;flex-direction:column;gap:12px">
+      <div class="row">
+        <span class="label">Callback</span>
+        <button type="button" class="btn ghost" id="b-cb-ok">Real callback</button>
+        <button type="button" class="btn danger" id="b-cb-forged">Forged callback, wrong state</button>
+      </div>
+      <div class="row">
+        <span class="label">ID token</span>
+        <button type="button" class="btn danger" id="b-nonce">Replay old ID token (wrong nonce)</button>
+        <button type="button" class="btn danger" id="b-aud">ID token from another app (wrong aud)</button>
+        <button type="button" class="btn danger" id="b-idt-api">Send ID token to the API</button>
+      </div>
+      <div class="row">
+        <span class="label">API</span>
+        <button type="button" class="btn" id="b-api">Call API with access token</button>
+        <button type="button" class="btn ghost" id="b-wait">Wait 61 minutes</button>
+        <button type="button" class="btn ghost" id="b-refresh">Use refresh token</button>
+        <button type="button" class="btn ghost" id="b-reset">Reset</button>
+      </div>
+      <div class="status" id="status"></div>
+    </div>
+    <h3>What just happened</h3>
+    <div class="log" id="log" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>The password goes only to the IdP</h3><p>The app gets a one-time code through the browser and swaps it for tokens over a direct back channel. The IdP's own session cookie is what gives you single sign-on to the next app.</p></div>
+      <div class="panel"><h3>ID token for the app, access token for the API</h3><p>OAuth gives an access token made out to an API, with scopes. OIDC adds the ID token, made out to the app. Never send the ID token to an API.</p></div>
+      <div class="panel"><h3>state, nonce and PKCE bind it together</h3><p>Each ties a response to the request that started it. Check state on the callback, send the verifier with the code, and validate signature, iss, aud, exp and nonce.</p></div>
+    </div>
+    <div class="next" aria-label="Where OAuth and OIDC sit in the learning path">
+      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span class="here">OAuth + OIDC</span><i>→</i><span>SAML</span><i>→</i><span>STS + roles</span><i>→</i><span>SigV4</span><i>→</i><span>IAM policy</span><i>→</i><span>Entra ID → AWS</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var subtle = window.crypto && crypto.subtle;
+  var TENANT = '00000000-0000-0000-0000-000000000000';
+  var CLIENT = '11111111-1111-1111-1111-111111111111';
+  var OTHER_CLIENT = '22222222-2222-2222-2222-222222222222';
+  var ISS = 'https://login.microsoftonline.com/' + TENANT + '/v2.0';
+  var LOGIN = 'https://login.microsoftonline.com/' + TENANT;
+  var REDIRECT = 'https://app.example.com/callback';
+  var SCOPE = 'openid profile email offline_access api://reports-api/Reports.Read';
+  var RFC_VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function rbytes(n) {
+    var a = new Uint8Array(n);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+    else for (var i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 256);
+    return a;
+  }
+  function b64u(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64uText(str) { return b64u(new TextEncoder().encode(str)); }
+  function rand(n) { return b64u(rbytes(n)); }
+  function clip(s, n) { return s.length > n ? s.slice(0, n) + '…' : s; }
+  function enc(s) { return encodeURIComponent(s); }
+
+  // PKCE: code_challenge = BASE64URL(SHA-256(ASCII(code_verifier)))  (RFC 7636 §4.2)
+  async function challengeFor(verifier) {
+    var digest = await subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    return b64u(new Uint8Array(digest));
+  }
+  function validVerifier(v) { return /^[A-Za-z0-9\-._~]{43,128}$/.test(v); }
+
+  // One sign-in transaction, as the app would keep it in a short-lived HttpOnly cookie.
+  var tx = { state: rand(16), nonce: rand(16), verifier: rand(32), challenge: '' };
+
+  function authorizeUrl(challenge) {
+    return LOGIN + '/oauth2/v2.0/authorize' +
+      '?client_id=' + CLIENT +
+      '&response_type=code' +
+      '&redirect_uri=' + enc(REDIRECT) +
+      '&scope=' + enc(SCOPE) +
+      '&state=' + tx.state +
+      '&nonce=' + tx.nonce +
+      '&code_challenge=' + challenge +
+      '&code_challenge_method=S256';
+  }
+
+  /* ---------------- On the wire ---------------- */
+  var CODE = '1.AXEA' + rand(24);
+  var NODES = { b: { x: 105, y: 240 }, a: { x: 360, y: 240 }, i: { x: 360, y: 49 }, p: { x: 615, y: 240 } };
+  var LINKS = {
+    bi: [140, 200, 290, 84, 'b', 'i'], ba: [190, 240, 275, 240, 'b', 'a'],
+    ai: [360, 200, 360, 84, 'a', 'i'], ap: [445, 240, 530, 240, 'a', 'p']
+  };
+  var LBL_AT = { bi: [205, 158], ba: [232, 186], ai: [360, 162], ap: [488, 186] };
+
+  function wrapUrl(url) {
+    return url.replace('?', '\n    ?').replace(/&/g, '\n    &');
+  }
+
+  var steps = [
+    { name: '1. Start', link: 'ba', label: 'GET /reports → 302', st: {},
+      text: function () { return '<p>alice opens the app. It has no session for her, so it does not show a login form. It redirects her browser to Entra ID\'s authorize endpoint.</p>' +
+        '<p>Before redirecting, it invents three random values and saves them in a short-lived cookie: <span class="cred mono">state</span> (to recognise the callback), <span class="idt mono">nonce</span> (to recognise the ID token), and the PKCE <span class="cred mono">code_verifier</span>. Only the verifier\'s hash, <span class="tok mono">code_challenge</span>, goes in the URL.</p>'; },
+      msg: function () { return 'GET /reports HTTP/1.1\nHost: app.example.com\n\nHTTP/1.1 302 Found\nLocation: ' + esc(wrapUrl(authorizeUrl(tx.challenge))) +
+        '\nSet-Cookie: oidc_tx=…(state, nonce, code_verifier, encrypted); HttpOnly; Secure; SameSite=Lax; Max-Age=600\n\n(The Location is one line on the wire, wrapped here.)'; } },
+    { name: '2. Sign in at the IdP', link: 'bi', label: 'GET /authorize → 200', st: {},
+      text: function () { return '<p>The browser follows the redirect to login.microsoftonline.com. Entra ID shows its own sign-in page. alice types her password there, plus MFA if policy asks for it.</p><p>The app is not in this conversation at all. It never sees the password.</p>'; },
+      msg: function () { return 'GET /' + TENANT + '/oauth2/v2.0/authorize?client_id=' + CLIENT + '&amp;…&amp;code_challenge=' + tx.challenge + '&amp;code_challenge_method=S256 HTTP/1.1\nHost: login.microsoftonline.com\n\nHTTP/1.1 200 OK\nContent-Type: text/html; charset=utf-8\n\n&lt;form&gt; Email, Password, Sign in &lt;/form&gt;'; } },
+    { name: '3. IdP session + code', link: 'bi', label: '302 → callback?code', st: { idp: true },
+      text: function () { return '<p>The password checks out. Entra ID does two things. It sets its <em>own</em> session cookie on login.microsoftonline.com, and it redirects back to the app\'s registered redirect_uri with a one-time <span class="cred mono">code</span> and the same <span class="cred mono">state</span>.</p><p>That IdP cookie is what makes single sign-on work: see step 8.</p>'; },
+      msg: function () { return '(sign-in form POST; its details are internal to Entra ID)\n\nHTTP/1.1 302 Found\nLocation: https://app.example.com/callback\n    ?code=<span class="cred">' + clip(CODE, 30) + '</span>\n    &amp;state=' + tx.state +
+        '\nSet-Cookie: ESTSAUTH=…; path=/; Secure; HttpOnly; SameSite=None\n\n(ESTSAUTH is an Entra ID session cookie, scoped to login.microsoftonline.com. The app can never read it.)'; } },
+    { name: '4. Callback', link: 'ba', label: 'GET /callback?code…', st: { idp: true },
+      text: function () { return '<p>The browser lands on the app\'s callback. The app compares the <span class="cred mono">state</span> in the URL with the one in its oidc_tx cookie. They match, so this response belongs to a sign-in this browser started.</p><p>A code in the URL is not proof of anything yet. The app holds the request open and redeems it.</p>'; },
+      msg: function () { return 'GET /callback?code=<span class="cred">' + clip(CODE, 30) + '</span>&amp;state=' + tx.state + ' HTTP/1.1\nHost: app.example.com\nCookie: oidc_tx=…\n\n(app: state in URL == state in cookie  → continue)'; } },
+    { name: '5. Redeem the code', link: 'ai', label: 'POST /token → 200', st: { idp: true },
+      text: function () { return '<p>Now a direct, back-channel HTTPS call from the app\'s server to Entra ID. No browser involved. It sends the code, the same redirect_uri, and the <span class="cred mono">code_verifier</span>. Entra ID hashes the verifier and checks it matches the challenge from step 1.</p>' +
+        '<p>This app has a server, so it is a <em>confidential client</em> and also proves its own identity with a client secret or, better, a certificate (client_assertion). A SPA or mobile app is a <em>public client</em>: it has no secret, so PKCE is its only protection.</p>'; },
+      msg: function () { return 'POST /' + TENANT + '/oauth2/v2.0/token HTTP/1.1\nHost: login.microsoftonline.com\nContent-Type: application/x-www-form-urlencoded\n\ngrant_type=authorization_code\n&amp;code=<span class="cred">' + clip(CODE, 30) + '</span>\n&amp;redirect_uri=' + esc(enc(REDIRECT)) + '\n&amp;client_id=' + CLIENT +
+        '\n&amp;code_verifier=<span class="cred">' + esc(tx.verifier) + '</span>\n&amp;client_secret=••••••   (or client_assertion_type + client_assertion for a certificate)\n\n' +
+        'HTTP/1.1 200 OK\nContent-Type: application/json; charset=utf-8\nCache-Control: no-store\n\n{\n  "token_type": "Bearer",\n  "scope": "api://reports-api/Reports.Read",\n  "expires_in": 3599,\n  "access_token": "<span class="tok">eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIs…</span>",\n  "refresh_token": "<span class="cred">1.AXEA…</span>",\n  "id_token": "<span class="idt">eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIs…</span>"\n}'; } },
+    { name: '6. Check the ID token', link: 'ba', label: '← 302 + sid cookie', st: { idp: true, app: true },
+      text: function () { return '<p>The app validates the <span class="idt mono">ID token</span>: signature against the JWKS key named by <code>kid</code>, then <code>iss</code>, <code>aud</code> = its own client_id, <code>exp</code>, and <code>nonce</code> = the value from step 1. Now it knows alice signed in.</p>' +
+        '<p>Then it starts its <em>own</em> ordinary session, exactly like the Sessions page, and finishes the callback.</p>'; },
+      msg: function () { return 'id_token payload (decoded):\n{\n  "iss": "' + ISS + '",\n  "sub": "AAAAAAAAAAAAAAAAAAAAAIkzqFVrSaSaFHy782bbtaQ",\n  "aud": "' + CLIENT + '",\n  "exp": 1796000000, "iat": 1795996400,\n  "nonce": "<span class="idt">' + tx.nonce + '</span>",\n  "name": "Alice Example",\n  "email": "alice@example.com"\n}\n\nHTTP/1.1 302 Found\nLocation: /reports\nSet-Cookie: sid=' + rand(12) + '; HttpOnly; Secure; SameSite=Lax\nSet-Cookie: oidc_tx=; Max-Age=0'; } },
+    { name: '7. Call the API', link: 'ap', label: 'Bearer → 200', st: { idp: true, app: true, api: true },
+      text: function () { return '<p>To fetch data, the app calls the API with the <span class="tok mono">access token</span> in the Authorization header. The API validates it on every request: signature, <code>iss</code>, <code>aud</code> = itself, <code>exp</code>, and that <code>scp</code> includes the scope this endpoint needs.</p><p>The API does not care about the ID token, and the app does not need to read the access token.</p>'; },
+      msg: function () { return 'GET /reports HTTP/1.1\nHost: api.example.com\nAuthorization: Bearer <span class="tok">eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIs…</span>\n\n(access token claims, simplified:\n  aud: "api://reports-api"   scp: "Reports.Read"\n  sub/oid: alice            exp: in ~60 minutes)\n\nHTTP/1.1 200 OK\nContent-Type: application/json\n\n[{"id": 1, "title": "Q3 report"}]'; } },
+    { name: '8. SSO: the next app', link: 'bi', label: 'cookie → 302, no prompt', st: { idp: true, app: true },
+      text: function () { return '<p>Later alice opens a second app that uses the same tenant. It redirects her to the same authorize endpoint. This time her browser sends the ESTSAUTH cookie from step 3.</p><p>Entra ID already knows her, so it skips the password and redirects straight back with a code for the second app. That is single sign-on.</p>'; },
+      msg: function () { return 'GET /' + TENANT + '/oauth2/v2.0/authorize?client_id=' + OTHER_CLIENT + '&amp;response_type=code&amp;… HTTP/1.1\nHost: login.microsoftonline.com\nCookie: ESTSAUTH=…\n\nHTTP/1.1 302 Found\nLocation: https://hr.example.com/callback?code=<span class="cred">1.AXEA…</span>&amp;state=…\n\n(no sign-in page: the IdP session cookie was enough)'; } }
+  ];
+  var wire = { step: 0 };
+
+  function renderWire() {
+    var s = steps[wire.step], L = LINKS[s.link], act = $('active');
+    act.setAttribute('x1', L[0]); act.setAttribute('y1', L[1]); act.setAttribute('x2', L[2]); act.setAttribute('y2', L[3]);
+    ['browser', 'app', 'idp', 'api'].forEach(function (n) {
+      var key = { browser: 'b', app: 'a', idp: 'i', api: 'p' }[n];
+      $('n-' + n).setAttribute('class', 'node' + (L[4] === key || L[5] === key ? ' hot' : ''));
+    });
+    var at = LBL_AT[s.link], w = s.label.length * 6.8 + 16;
+    $('lbl-box').setAttribute('x', at[0] - w / 2); $('lbl-box').setAttribute('y', at[1] - 16);
+    $('lbl-box').setAttribute('width', w);
+    $('lbl-text').setAttribute('x', at[0]); $('lbl-text').setAttribute('y', at[1]);
+    $('lbl-text').textContent = s.label;
+    $('s-idp').textContent = s.st.idp ? 'session: alice (cookie)' : 'session: none';
+    $('s-browser').textContent = s.st.idp ? (s.st.app ? 'ESTSAUTH + sid cookies' : 'ESTSAUTH cookie') : 'no cookies';
+    $('s-app').textContent = s.st.app ? 'session: alice' : 'session: none';
+    $('s-api').textContent = s.st.api ? 'token OK: 200' : '';
+    $('step-text').innerHTML = s.text();
+    $('step-msg').innerHTML = s.msg();
+    var btns = $('steps').children;
+    for (var i = 0; i < btns.length; i++) {
+      if (i === wire.step) btns[i].setAttribute('aria-current', 'step'); else btns[i].removeAttribute('aria-current');
+    }
+    $('prev').disabled = wire.step === 0;
+    $('next').textContent = wire.step === steps.length - 1 ? 'Start over' : 'Next step';
+  }
+  steps.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.name;
+    b.addEventListener('click', function () { wire.step = i; renderWire(); });
+    $('steps').appendChild(b);
+  });
+  $('next').addEventListener('click', function () { wire.step = (wire.step + 1) % steps.length; renderWire(); });
+  $('prev').addEventListener('click', function () { if (wire.step > 0) { wire.step--; renderWire(); } });
+
+  /* ---------------- PKCE bench ---------------- */
+  // The simulated token endpoint remembers each code with the challenge it was issued for.
+  var idp = { codes: {} };
+  var pk = { code: null };
+
+  async function updateChallenge() {
+    if (!subtle) return; // the no-WebCrypto notice below stays in place
+    var v = $('verifier').value, ok = validVerifier(v);
+    $('verifier').setAttribute('aria-invalid', String(!ok));
+    $('verifier-warn').textContent = ok ? '' : 'Not a valid verifier: RFC 7636 needs 43 to 128 characters from A–Z a–z 0–9 - . _ ~ (length now ' + v.length + ').';
+    var c = await challengeFor(v);
+    if ($('verifier').value !== v) return;   // a newer edit is already being hashed
+    tx.verifier = v; tx.challenge = c;
+    $('challenge').textContent = c;
+    $('auth-url').innerHTML = esc(wrapUrl(authorizeUrl(c))).replace(c, '<span class="tok">' + c + '</span>');
+    // Changing the verifier means a new sign-in: any code issued for the old challenge is useless to the app.
+    pk.code = null; renderCode();
+    $('redeem-out').textContent = 'Verifier changed. Click “Sign in: get a code” to start a new authorization request.';
+    renderWire();
+  }
+  function renderCode() {
+    $('code-val').textContent = pk.code ? pk.code : 'none yet';
+    ['atk-none', 'atk-guess', 'app-redeem'].forEach(function (id) { $(id).disabled = !pk.code; });
+  }
+  function tokenReq(code, verifier, who) {
+    return 'POST /' + TENANT + '/oauth2/v2.0/token   (' + who + ')\ngrant_type=authorization_code&code=' + clip(code, 18) +
+      '&redirect_uri=' + enc(REDIRECT) + '&client_id=' + CLIENT + (verifier === null ? '' : '&code_verifier=' + verifier) + '\n\n';
+  }
+  function invalidGrant(desc) {
+    return 'HTTP/1.1 400 Bad Request\nContent-Type: application/json\n\n{\n  "error": "invalid_grant",\n  "error_description": "' + desc + '"\n}';
+  }
+  async function redeem(code, verifier, who) {
+    if (!subtle) return 'This part needs WebCrypto (crypto.subtle), which browsers only offer over HTTPS or localhost.';
+    var rec = idp.codes[code], head = tokenReq(code, verifier, who);
+    if (!rec) return head + invalidGrant('Unknown authorization code.');
+    if (rec.used) return head + invalidGrant('The provided authorization code has already been redeemed. Codes are single-use.');
+    if (verifier === null) return head + invalidGrant('PKCE: code_verifier is required because the authorization request sent a code_challenge.');
+    var got = await challengeFor(verifier);
+    if (got !== rec.challenge) {
+      return head + '(IdP: BASE64URL(SHA-256(verifier)) = ' + got + '\n       challenge stored with code = ' + rec.challenge + '  → no match)\n\n' +
+        invalidGrant('The code_verifier does not match the code_challenge supplied in the authorization request.');
+    }
+    rec.used = true;
+    return head + '(IdP: BASE64URL(SHA-256(verifier)) = ' + got + '  → matches the stored challenge)\n\nHTTP/1.1 200 OK\nContent-Type: application/json\n\n{ "token_type": "Bearer", "expires_in": 3599, "access_token": "eyJ0eXAi…", "id_token": "eyJ0eXAi…", "refresh_token": "1.AXEA…" }';
+  }
+  $('verifier').addEventListener('input', updateChallenge);
+  $('new-verifier').addEventListener('click', function () { $('verifier').value = rand(32); updateChallenge(); });
+  $('rfc-vector').addEventListener('click', function () { $('verifier').value = RFC_VERIFIER; updateChallenge(); });
+  $('get-code').addEventListener('click', function () {
+    if (!validVerifier(tx.verifier)) { $('redeem-out').textContent = 'Fix the verifier first: the authorization request needs a valid code_challenge.'; return; }
+    pk.code = '1.AXEA' + rand(24);
+    idp.codes[pk.code] = { challenge: tx.challenge, used: false };
+    renderCode();
+    $('redeem-out').textContent = 'Entra ID stored this code together with code_challenge ' + tx.challenge + ', then redirected:\n\nHTTP/1.1 302 Found\nLocation: ' + REDIRECT + '?code=' + pk.code + '&state=' + tx.state;
+  });
+  $('atk-none').addEventListener('click', async function () { $('redeem-out').textContent = await redeem(pk.code, null, 'attacker'); });
+  $('atk-guess').addEventListener('click', async function () { $('redeem-out').textContent = await redeem(pk.code, rand(32), 'attacker, guessed verifier'); });
+  $('app-redeem').addEventListener('click', async function () { $('redeem-out').textContent = await redeem(pk.code, tx.verifier, 'the app'); });
+
+  /* ---------------- ID token validation (real RS256) ---------------- */
+  var KID = 'kAbC123exampleKid';
+  var keys = null, jwksPublic = null, tokens = {};
+  var VARIANTS = [
+    ['valid', 'Valid'], ['tampered', 'Tampered payload'], ['kid', 'Unknown kid'], ['iss', 'Wrong issuer'],
+    ['aud', 'Wrong audience'], ['exp', 'Expired'], ['nonce', 'Wrong nonce']
+  ];
+  var val = { variant: 'valid' };
+
+  async function signJwt(header, payload) {
+    var input = b64uText(JSON.stringify(header)) + '.' + b64uText(JSON.stringify(payload));
+    var sig = await subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(input));
+    return input + '.' + b64u(new Uint8Array(sig));
+  }
+  async function buildTokens() {
+    keys = await subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+    var jwk = await subtle.exportKey('jwk', keys.publicKey);
+    jwksPublic = { keys: [{ kty: 'RSA', use: 'sig', kid: KID, n: jwk.n, e: jwk.e }] };
+    var now = Math.floor(Date.now() / 1000);
+    var base = { iss: ISS, sub: 'AAAAAAAAAAAAAAAAAAAAAIkzqFVrSaSaFHy782bbtaQ', aud: CLIENT, exp: now + 3600, iat: now - 5,
+      nonce: tx.nonce, name: 'Alice Example', email: 'alice@example.com' };
+    var hdr = { typ: 'JWT', alg: 'RS256', kid: KID };
+    function v(over) { var p = {}, k; for (k in base) p[k] = base[k]; for (k in over) p[k] = over[k]; return p; }
+    tokens.valid = await signJwt(hdr, base);
+    var parts = tokens.valid.split('.');
+    tokens.tampered = parts[0] + '.' + b64uText(JSON.stringify(v({ email: 'mallory@example.com', name: 'Mallory' }))) + '.' + parts[2];
+    tokens.kid = await signJwt({ typ: 'JWT', alg: 'RS256', kid: 'notInTheJwks999' }, base);
+    tokens.iss = await signJwt(hdr, v({ iss: 'https://login.example.com/attacker-tenant/v2.0' }));
+    tokens.aud = await signJwt(hdr, v({ aud: OTHER_CLIENT }));
+    tokens.exp = await signJwt(hdr, v({ iat: now - 90000, exp: now - 86400 }));
+    tokens.nonce = await signJwt(hdr, v({ nonce: rand(16) }));
+  }
+  function decodePart(p) {
+    var s = atob(p.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((p.length + 3) % 4));
+    var bytes = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  function b64uToBytes(p) {
+    var s = atob(p.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((p.length + 3) % 4)), a = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    return a;
+  }
+  // The five checks the app makes. All are run so you can see each one.
+  async function validateIdToken(jwt, expect) {
+    var parts = jwt.split('.'), header = decodePart(parts[0]), p = decodePart(parts[1]), now = Math.floor(Date.now() / 1000), out = [];
+    var key = jwksPublic.keys.filter(function (k) { return k.kid === header.kid; })[0], sigOk = false;
+    if (key && header.alg === 'RS256') {
+      var pub = await subtle.importKey('jwk', { kty: 'RSA', n: key.n, e: key.e, alg: 'RS256', ext: true }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+      sigOk = await subtle.verify('RSASSA-PKCS1-v1_5', pub, b64uToBytes(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]));
+    }
+    out.push({ name: 'signature', ok: sigOk, why: !key ? 'No key with kid "' + header.kid + '" in the JWKS. (A real app refetches the JWKS once, in case keys rotated, then rejects.)'
+      : sigOk ? 'RS256 signature verifies with JWKS key kid "' + header.kid + '".' : 'Signature does not match header.payload: someone changed the token after Entra ID signed it.' });
+    out.push({ name: 'iss', ok: p.iss === expect.iss, why: p.iss === expect.iss ? 'Issued by our tenant.' : 'Expected ' + expect.iss + ', got ' + p.iss + '.' });
+    out.push({ name: 'aud', ok: p.aud === expect.aud, why: p.aud === expect.aud ? 'Made out to this app (our client_id).' : 'Made out to ' + p.aud + ', a different app. Not for us.' });
+    var live = now < p.exp + 300;
+    out.push({ name: 'exp', ok: live, why: live ? 'Expires in ' + Math.round((p.exp - now) / 60) + ' min (5 min clock skew allowed).' : 'Expired ' + Math.round((now - p.exp) / 3600) + ' h ago.' });
+    out.push({ name: 'nonce', ok: p.nonce === expect.nonce, why: p.nonce === expect.nonce ? 'Matches the nonce this browser\'s sign-in sent.' : 'Got ' + p.nonce + ', but this sign-in sent ' + expect.nonce + '. Replayed from another sign-in.' });
+    return out;
+  }
+  function colorJwt(t) {
+    var p = t.split('.');
+    return '<span class="cred">' + clip(p[0], 60) + '</span>.<span class="idt">' + clip(p[1], 120) + '</span>.<span class="tok">' + clip(p[2], 60) + '</span>';
+  }
+  async function renderVal() {
+    var btns = $('variants').children;
+    for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', String(btns[i].dataset.v === val.variant));
+    if (!jwksPublic) return;
+    var want = val.variant, t = tokens[want];
+    var res = await validateIdToken(t, { iss: ISS, aud: CLIENT, nonce: tx.nonce });
+    if (val.variant !== want) return;
+    var parts = t.split('.');
+    $('jwt-raw').innerHTML = colorJwt(t);
+    $('jwt-dec').textContent = JSON.stringify(decodePart(parts[0]), null, 2) + '\n' + JSON.stringify(decodePart(parts[1]), null, 2);
+    $('checks').innerHTML = res.map(function (r) {
+      return '<li><span class="pill ' + (r.ok ? 'ok' : 'bad') + '">' + (r.ok ? 'pass' : 'FAIL') + '</span><span><code>' + r.name + '</code> <span class="why">' + esc(r.why) + '</span></span></li>';
+    }).join('');
+    var failed = res.filter(function (r) { return !r.ok; }).length;
+    $('verdict').className = 'verdict ' + (failed ? 'bad' : 'ok');
+    $('verdict').textContent = failed ? 'Rejected: ' + failed + (failed > 1 ? ' checks' : ' check') + ' failed. The app does not sign anyone in.' : 'Accepted: alice@example.com is signed in.';
+  }
+  VARIANTS.forEach(function (v) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.dataset.v = v[0]; b.textContent = v[1]; b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', function () { val.variant = v[0]; renderVal(); });
+    $('variants').appendChild(b);
+  });
+
+  /* ---------------- Break it ---------------- */
+  var lab;
+  function freshLab() {
+    return { t: 0, atExp: 60, atN: 1, rtN: 1, log: [] };
+  }
+  lab = freshLab();
+  function add(kind, pill, text, msg) {
+    lab.log.unshift({ kind: kind, pill: pill, text: text, msg: msg });
+    if (lab.log.length > 6) lab.log.length = 6;
+  }
+  function at() { return 'eyJ0eXAi…access#' + lab.atN; }
+  function rt() { return '1.AXEA…refresh#' + lab.rtN; }
+  var labActs = {
+    'b-cb-ok': function () {
+      add('ok', '302', 'state in the URL matches the oidc_tx cookie, so the app redeems the code (with its verifier) and signs alice in.',
+        'GET /callback?code=1.AXEA…&state=' + tx.state + '\nCookie: oidc_tx=…(state=' + tx.state + ')\n→ app: POST /token … → 200\n→ HTTP/1.1 302 Found  Location: /reports\n  Set-Cookie: sid=…; HttpOnly; Secure; SameSite=Lax');
+    },
+    'b-cb-forged': function () {
+      var evil = rand(16);
+      add('bad', '400', 'An attacker got alice to open a callback link carrying the attacker\'s own code (login CSRF: alice would end up signed in as the attacker and type her data into his account). The state does not match the one in alice\'s cookie, so the app stops before calling the token endpoint.',
+        'GET /callback?code=1.AXEA…attackers-code&state=' + evil + '\nCookie: oidc_tx=…(state=' + tx.state + ')\n→ HTTP/1.1 400 Bad Request\n  state mismatch: no token request was sent');
+    },
+    'b-nonce': function () {
+      add('bad', 'reject', 'Someone injects a valid, signed ID token captured from an earlier sign-in. Its nonce is not the nonce this sign-in sent, so the app rejects it. Nonce matters most when an ID token travels through the browser (implicit or hybrid flows, form_post).',
+        'ID token nonce = ' + rand(16) + '\noidc_tx nonce  = ' + tx.nonce + '\n→ HTTP/1.1 400 Bad Request  (nonce mismatch, not signed in)');
+    },
+    'b-aud': function () {
+      add('bad', 'reject', 'A shady app that alice once signed into tries to use her ID token to sign in to this app as alice. The signature is fine, but aud is the other app\'s client_id.',
+        'ID token aud = ' + OTHER_CLIENT + '\nexpected aud = ' + CLIENT + '\n→ HTTP/1.1 400 Bad Request  (audience mismatch, not signed in)');
+    },
+    'b-idt-api': function () {
+      add('bad', '401', 'The app sends the ID token to the API. Its aud is the app, not the API, so the API refuses. Use the access token.',
+        'GET /reports\nHost: api.example.com\nAuthorization: Bearer eyJ0eXAi…id_token\n→ HTTP/1.1 401 Unauthorized\n  WWW-Authenticate: Bearer error="invalid_token", error_description="The audience \'' + CLIENT + '\' is invalid"');
+    },
+    'b-api': function () {
+      if (lab.t < lab.atExp) {
+        add('ok', '200', 'The access token is made out to the API (aud api://reports-api), has scp Reports.Read, and has not expired.',
+          'GET /reports\nHost: api.example.com\nAuthorization: Bearer ' + at() + '\n→ HTTP/1.1 200 OK');
+      } else {
+        add('bad', '401', 'The access token expired at +' + lab.atExp + ' min. The API checks exp on every call. Bearer tokens are stateless, so a short lifetime is what limits a stolen one.',
+          'GET /reports\nHost: api.example.com\nAuthorization: Bearer ' + at() + '\n→ HTTP/1.1 401 Unauthorized\n  WWW-Authenticate: Bearer error="invalid_token", error_description="The token is expired"');
+      }
+    },
+    'b-wait': function () {
+      lab.t += 61;
+      add('info', '+61 min', 'Time passes. The clock is now +' + lab.t + ' min.', '');
+    },
+    'b-refresh': function () {
+      var old = rt();
+      lab.atN++; lab.rtN++; lab.atExp = lab.t + 60;
+      add('ok', '200', 'The app swaps its refresh token for a new access token, over the back channel. alice sees nothing. Entra ID also returns a new refresh token; the app stores it for next time.',
+        'POST /' + TENANT + '/oauth2/v2.0/token\ngrant_type=refresh_token&refresh_token=' + old + '\n&client_id=' + CLIENT + '&scope=' + enc('api://reports-api/Reports.Read') + '&client_secret=••••••\n→ HTTP/1.1 200 OK\n  { "access_token": "' + at() + '", "expires_in": 3599,\n    "refresh_token": "' + rt() + '", "token_type": "Bearer" }');
+    },
+    'b-reset': function () { lab = freshLab(); }
+  };
+  function renderLab() {
+    var left = lab.atExp - lab.t;
+    $('status').innerHTML = '<span>clock <b>+' + lab.t + ' min</b></span><span>access token <b>' + (left > 0 ? 'valid, ' + left + ' min left' : 'expired') + '</b></span><span>refresh token <b>valid</b></span>';
+    $('log').innerHTML = lab.log.length ? lab.log.map(function (e) {
+      return '<div class="entry"><span class="pill ' + e.kind + '">' + esc(e.pill) + '</span><div><p>' + esc(e.text) + '</p>' +
+        (e.msg ? '<pre>' + esc(e.msg) + '</pre>' : '') + '</div></div>';
+    }).join('') : '<div class="entry"><span class="pill info">start</span><div><p>alice is signed in and the app holds an access token and a refresh token. Press a button above.</p></div></div>';
+  }
+  Object.keys(labActs).forEach(function (id) {
+    $(id).addEventListener('click', function () { labActs[id](); renderLab(); });
+  });
+
+  /* ---------------- Start ---------------- */
+  renderWire(); renderLab();
+  if (!subtle) {
+    var msg = 'This part needs WebCrypto (crypto.subtle), which browsers only offer over HTTPS or localhost.';
+    $('redeem-out').textContent = msg; $('checks').innerHTML = '<li>' + msg + '</li>';
+    return;
+  }
+  $('verifier').value = tx.verifier;
+  updateChallenge().then(function () {
+    $('redeem-out').textContent = 'Click “Sign in: get a code”.';
+    return buildTokens();
+  }).then(function () {
+    $('jwks').textContent = 'GET /' + TENANT + '/discovery/v2.0/keys\n\n' +
+      JSON.stringify({ keys: [{ kty: 'RSA', use: 'sig', kid: KID, n: clip(jwksPublic.keys[0].n, 40), e: jwksPublic.keys[0].e }] }, null, 2);
+    return renderVal();
+  });
+  window.__oauthLab = { challengeFor: challengeFor, ready: function () { return !!jwksPublic; } };
+})();
+</script>
+<script type="text/plain" id="learn-prompt">
+I am learning OAuth 2.0 and OpenID Connect (OIDC), using Entra ID as the identity provider. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
+
+Cover exactly these points:
+1. The problem: the app should never see the user's password. Sign-in is delegated to an identity provider (IdP) such as Entra ID. The four roles: the user (in a browser), the client (the app), the authorization server / IdP, and the resource server (the API).
+2. The authorization code flow with PKCE, step by step: the app answers with a 302 to https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize with client_id, response_type=code, redirect_uri, scope (openid profile email, plus offline_access for a refresh token and the API's scope), state, nonce, code_challenge and code_challenge_method=S256, after saving state, nonce and code_verifier in a short-lived cookie. The user signs in at the IdP, never at the app.
+3. The IdP sets its own session cookie on its own domain, and that cookie is what gives single sign-on: the next app's authorize request comes back with a code without a password prompt.
+4. The IdP redirects back with 302 Location: https://app.example.com/callback?code=...&state=... The app checks state against its cookie, then makes a back-channel POST /oauth2/v2.0/token with grant_type=authorization_code, code, redirect_uri, client_id and code_verifier, plus a client secret or certificate (client_assertion) for a confidential client. A public client (SPA, mobile) has no secret, so PKCE is its only protection. The JSON response holds token_type Bearer, expires_in, access_token, id_token and refresh_token. After validating the ID token, the app starts its own ordinary session cookie.
+5. OAuth vs OIDC: OAuth 2.0 is delegated authorization: an access token for one API, with an audience (aud) and scopes (scp), sent as Authorization: Bearer. The API validates it (signature, iss, aud, exp, scp); the app treats it as opaque. OpenID Connect adds authentication: the ID token, a signed JWT about the user (iss, sub, aud = the app's client_id, exp, iat, nonce, name, email), the /.well-known/openid-configuration discovery document, and the JWKS of public signing keys. The rule: the ID token is for the app to learn who signed in; never send it to an API, send the access token.
+6. PKCE math: code_verifier is 43 to 128 characters from A-Z a-z 0-9 - . _ ~ and code_challenge = BASE64URL(SHA-256(code_verifier)). Check it with the RFC 7636 test vector (verifier dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk gives challenge E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM). An attacker who intercepts the code cannot redeem it without the verifier: the token endpoint returns 400 {"error":"invalid_grant"}. Codes are also single-use.
+7. Validating an ID token: verify the signature with the JWKS key matching the header's kid (unknown kid means reject), then iss, aud, exp (with a little clock skew) and nonce. A correctly signed token must still be rejected if any claim check fails.
+8. Failure cases: a forged callback with the wrong state is rejected before any token request (login CSRF); a replayed ID token with the wrong nonce, or one issued to another app (wrong aud), is rejected; an ID token sent to the API gets 401; an expired access token gets 401 with WWW-Authenticate: Bearer error="invalid_token"; the refresh token gets a new access token (and a new refresh token) over the back channel without bothering the user.
+
+Use real HTTP request and response examples (headers, status codes) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
+</body>
+</html>

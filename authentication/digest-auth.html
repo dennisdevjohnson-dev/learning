@@ -208,7 +208,7 @@ input { font: 500 1rem var(--mono); padding: 9px 10px; border-radius: 8px; width
       <div class="panel"><h3>Server holds a password equivalent</h3><p>The server stores HA1. Steal HA1 and you can answer any challenge without the password, the same weakness as pass-the-hash in NTLM.</p></div>
     </div>
     <div class="next" aria-label="Where Digest sits in the history">
-      <span>Basic</span><i>→</i><span class="here">Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span>
+      <span>Basic</span><i>→</i><span class="here">Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span><i>→</i><span>SAML</span><i>→</i><span>STS + roles</span><i>→</i><span>SigV4</span><i>→</i><span>IAM policy</span><i>→</i><span>Entra ID → AWS</span>
     </div>
   </section>
 </main>
@@ -386,7 +386,7 @@ input { font: 500 1rem var(--mono); padding: 9px 10px; border-radius: 8px; width
 })();
 </script>
 <script type="text/plain" id="learn-prompt">
-I am learning HTTP Digest Authentication. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC.
+I am learning HTTP Digest Authentication. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
 
 Cover exactly these points:
 1. Why it exists: it fixes Basic's biggest problem. The password itself never crosses the wire.

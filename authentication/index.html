@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Authentication · Learning</title>
-<meta name="description" content="How a server knows who you are: Basic, Digest, and session cookies.">
+<meta name="description" content="How a server knows who you are: Basic, Digest, sessions, JWT, OAuth and OpenID Connect, and SAML.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
@@ -40,6 +40,30 @@
         <span class="num">3</span>
         <h2>Sessions and Cookies</h2>
         <p>Log in once, get a random session ID in a cookie. Stateful auth: the server remembers you.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="jwt.html">
+        <span class="num">4</span>
+        <h2>Bearer Tokens and JWT</h2>
+        <p>A signed token instead of a session lookup. Build and decode a real JWT, tamper with it, crack a weak secret, and see why it can't be revoked.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="oauth-oidc.html">
+        <span class="num">5</span>
+        <h2>OAuth 2.0 and OpenID Connect</h2>
+        <p>Sign in at the identity provider, not the app: step through the code flow with PKCE, compare ID and access tokens, then break it.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="saml.html">
+        <span class="num">6</span>
+        <h2>SAML 2.0</h2>
+        <p>Entra signs an XML assertion, your browser posts it to AWS, and AWS checks the signature, audience and clock before offering your roles.</p>
         <span class="meta">Open →</span>
       </a>
     </li>

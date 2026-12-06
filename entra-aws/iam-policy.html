@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IAM Policy Evaluation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a decision desk. One flowchart of AWS's evaluation logic, stepped
+   through first, then wired to a live evaluator: build a request, edit three real
+   policies, and watch which statement decides it and what error AWS would return. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --act: #1d5fbf; --act-bg: #e3edfc;
+  --res: #5b3fb0; --res-bg: #ece7fb;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --act: #8ab8ff; --act-bg: #172a47;
+    --res: #b9a4ff; --res-bg: #2a2147;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --act: #8ab8ff; --act-bg: #172a47;
+  --res: #b9a4ff; --res-bg: #2a2147;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+code { font-size: .9em; overflow-wrap: anywhere; }
+.act { color: var(--act); background: var(--act-bg); padding: 0 .25em; border-radius: 3px; }
+.res { color: var(--res); background: var(--res-bg); padding: 0 .25em; border-radius: 3px; }
+.cond { color: var(--cred); background: var(--cred-bg); padding: 0 .25em; border-radius: 3px; }
+.allow { color: var(--safe); background: var(--safe-bg); padding: 0 .25em; border-radius: 3px; }
+.deny { color: var(--danger); background: var(--danger-bg); padding: 0 .25em; border-radius: 3px; }
+section { display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.note { font-size: .88rem; color: var(--muted); }
+.scroll { overflow-x: auto; }
+pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line);
+  font-size: .78rem; line-height: 1.55; overflow-x: auto; white-space: pre; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.two > * { min-width: 0; }
+.two.wide-left { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.two.wide-right { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.parts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: .92rem; }
+.parts b { font-family: var(--mono); font-weight: 600; }
+
+/* buttons, same family as the other explainers */
+.btn, .nav button { font: 600 .88rem var(--body); padding: 8px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.btn.ghost, .nav button.ghost { background: transparent; color: var(--ink); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn:disabled, .nav button:disabled { opacity: .35; cursor: default; }
+.btn.small { font-size: .78rem; padding: 5px 10px; }
+.toggle[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.toggle[aria-pressed="false"] { background: transparent; color: var(--muted); border-color: var(--line); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); flex-wrap: wrap; }
+.seg button { font: 500 .8rem var(--body); padding: 6px 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+.nav { display: flex; gap: 8px; flex-wrap: wrap; }
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps button { font: 500 .85rem var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.steps button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+/* flowchart */
+.flow { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; min-width: 300px; }
+.flow li { display: grid; grid-template-columns: minmax(0, 1fr) 150px; column-gap: 12px; align-items: center; }
+.flow .q { border: 1.5px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel);
+  font-size: .9rem; display: flex; gap: 8px; align-items: baseline; transition: box-shadow .2s, border-color .2s; }
+.flow .q .n { font: 600 .75rem var(--mono); color: var(--muted); }
+.flow .q small { display: block; color: var(--muted); font-size: .76rem; }
+.flow .down { grid-column: 1; font: 500 .72rem var(--mono); color: var(--muted); padding: 3px 0 3px 18px; }
+.flow .exit { font: 600 .76rem var(--mono); padding: 6px 8px; border-radius: 6px; border: 1px dashed var(--line); color: var(--muted); }
+.flow .exit::before { content: attr(data-when) " → "; font-weight: 500; }
+.flow .exit.deny-x { border-color: var(--danger); }
+.flow .exit.allow-x { border-color: var(--safe); }
+.flow li.final .q { justify-content: center; font-weight: 600; }
+.flow li.on .q { border-color: var(--act); box-shadow: 0 0 0 2px var(--act); }
+.flow li.pass .q { border-color: var(--act); }
+.flow li.skip .q { opacity: .55; border-style: dashed; }
+.flow li.stop.bad .q { border-color: var(--danger); box-shadow: 0 0 0 2px var(--danger); }
+.flow li.stop.good .q { border-color: var(--safe); box-shadow: 0 0 0 2px var(--safe); }
+.flow .exit.hit.deny-x { background: var(--danger-bg); color: var(--danger); border-style: solid; }
+.flow .exit.hit.allow-x { background: var(--safe-bg); color: var(--safe); border-style: solid; }
+.flow.compact { min-width: 0; }
+.flow.compact li { grid-template-columns: minmax(0, 1fr) 104px; column-gap: 8px; }
+.flow.compact .q { font-size: .78rem; padding: 6px 8px; }
+.flow.compact .q small { display: none; }
+.flow.compact .exit { font-size: .68rem; padding: 4px 6px; }
+.flow.compact .down { font-size: .66rem; }
+.step-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.step-body > * { min-width: 0; }
+.step-body p + p { margin-top: 8px; }
+
+/* lab */
+.req { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+label, .field { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; color: var(--muted); min-width: 0; }
+.field .fixed { font: 500 .8rem var(--mono); color: var(--ink); overflow-wrap: anywhere; padding: 8px 0; }
+select, input { font: 500 .85rem var(--mono); padding: 7px 8px; border-radius: 8px; width: 100%; min-width: 0;
+  border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row .label { font-size: .8rem; color: var(--muted); }
+.desk { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+.policies { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pol { display: flex; flex-direction: column; gap: 8px; border-width: 1.5px; transition: box-shadow .2s; }
+.pol.decider-allow { box-shadow: 0 0 0 3px var(--safe); }
+.pol.decider-deny { box-shadow: 0 0 0 3px var(--danger); }
+.pol.off textarea { opacity: .5; }
+.pol-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.pol-head .sub { font: 400 .72rem var(--mono); color: var(--muted); display: block; }
+textarea { font: 400 .76rem/1.5 var(--mono); width: 100%; min-height: 120px; resize: vertical; padding: 10px;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+  white-space: pre; overflow: auto; tab-size: 2; }
+textarea.invalid { border-color: var(--danger); }
+.perr { font: 500 .78rem var(--mono); color: var(--danger); }
+.perr:empty { display: none; }
+.result-col { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.verdict { display: flex; flex-direction: column; gap: 8px; }
+.pill { font: 600 .78rem var(--mono); padding: 3px 10px; border-radius: 999px; white-space: nowrap; align-self: flex-start; }
+.pill.ok { color: var(--safe); background: var(--safe-bg); }
+.pill.bad { color: var(--danger); background: var(--danger-bg); }
+.pill.info { color: var(--act); background: var(--act-bg); }
+.verdict p { font-size: .9rem; }
+.verdict pre { font-size: .72rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.trace { margin: 0; padding-left: 1.2em; font-size: .8rem; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+
+.try { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: .78rem; }
+td code { font-size: .78rem; }
+.tips { display: flex; flex-direction: column; gap: 14px; }
+.tips h3 { margin-bottom: 4px; }
+.tips p { font-size: .92rem; }
+.tips pre { margin-top: 8px; }
+
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--act); background: var(--act-bg); }
+.next i { font-style: normal; color: var(--muted); }
+@media (max-width: 760px) {
+  .desk { grid-template-columns: 1fr; }
+  .result-col { position: static; order: -1; }
+}
+@media (max-width: 680px) {
+  h1 { font-size: 1.7rem; }
+  .two, .two.wide-left, .two.wide-right, .step-body, .facts { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .req { grid-template-columns: 1fr; }
+  .flow { min-width: 0; }
+  .flow li { grid-template-columns: minmax(0, 1fr) 118px; column-gap: 8px; }
+  .flow .q { font-size: .8rem; }
+  .flow .exit { font-size: .68rem; }
+}
+@media (prefers-reduced-motion: reduce) { .flow .q, .pol { transition: none; } }
+</style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
+</head>
+<body>
+<main>
+  <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Entra ID → AWS</a>
+    <h1>IAM Policy Evaluation</h1>
+    <p class="lede">alice is signed in as the <code>Developer</code> role and every request she sends is SigV4-signed. AWS knows <strong>who</strong> she is. Now, on every single request, it asks a second question: <strong>is this allowed?</strong> The answer comes from policies, read in a fixed order where one Deny beats any number of Allows.</p>
+  </header>
+
+  <section aria-labelledby="h-who">
+    <h2 id="h-who">Who you are vs what you may do</h2>
+    <div class="two wide-right">
+      <div class="panel">
+        <h3>Authentication: already done</h3>
+        <p class="note" style="margin-top:6px">Entra ID vouched for alice in a SAML assertion. STS swapped it for temporary credentials for the Developer role. SigV4 proves each request was signed with those credentials. Result: a proven principal.</p>
+        <pre class="wrap" style="margin-top:10px">arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com</pre>
+      </div>
+      <div class="panel">
+        <h3>Authorization: every request</h3>
+        <p class="note" style="margin-top:6px">There is no "signed in, so allowed". Signing in grants nothing by itself. For each call AWS builds a <strong>request context</strong> and checks it against every policy that applies.</p>
+        <pre style="margin-top:10px;font-size:.72rem">Principal  arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com
+Action     <span class="act">s3:GetObject</span>
+Resource   <span class="res">arn:aws:s3:::example-reports/q3.csv</span>
+Context    <span class="cond">aws:RequestedRegion</span> = us-east-1
+           <span class="cond">aws:SourceIp</span>        = 203.0.113.10
+           <span class="cond">aws:PrincipalArn</span>    = arn:aws:iam::111122223333:role/Developer
+           <span class="cond">aws:SecureTransport</span> = true</pre>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-anatomy">
+    <h2 id="h-anatomy">Anatomy of a policy statement</h2>
+    <div class="two wide-left">
+      <div class="panel scroll">
+        <p class="note" style="margin-bottom:8px">Identity-based policy, attached to the Developer role:</p>
+<pre>{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "ReadWriteReports",
+    "Effect": "<span class="allow">Allow</span>",
+    "Action": [<span class="act">"s3:Get*"</span>, <span class="act">"s3:PutObject"</span>],
+    "Resource": <span class="res">"arn:aws:s3:::example-reports/*"</span>,
+    "Condition": {
+      "StringEquals": {
+        <span class="cond">"aws:RequestedRegion"</span>: "us-east-1"
+      }
+    }
+  }]
+}</pre>
+        <p class="note" style="margin:12px 0 8px">Resource-based policy (S3 bucket policy) on <code>example-reports</code>. It has a <code>Principal</code>:</p>
+<pre>{
+  "Sid": "DenyOutsideOffice",
+  "Effect": "<span class="deny">Deny</span>",
+  "Principal": "*",
+  "Action": <span class="act">"s3:*"</span>,
+  "Resource": <span class="res">"arn:aws:s3:::example-reports/*"</span>,
+  "Condition": {
+    "NotIpAddress": {
+      <span class="cond">"aws:SourceIp"</span>: "198.51.100.0/24"
+    }
+  }
+}</pre>
+      </div>
+      <div class="panel">
+        <ul class="parts">
+          <li><b><span class="allow">Effect</span></b>: <code>Allow</code> or <code>Deny</code>. Nothing else.</li>
+          <li><b><span class="act">Action</span></b>: <code>service:Operation</code>. Names are case-insensitive. <code>*</code> matches any run of characters and <code>?</code> one character, so <code>s3:Get*</code> matches <code>GetObject</code>, <code>GetObjectTagging</code> and <code>GetBucketPolicy</code>. <code>NotAction</code> means "every action except these".</li>
+          <li><b><span class="res">Resource</span></b>: one or more ARNs, case-sensitive, with the same <code>*</code> and <code>?</code> wildcards. <code>example-reports/*</code> means every object in the bucket, but not the bucket itself (<code>arn:aws:s3:::example-reports</code>).</li>
+          <li><b><span class="cond">Condition</span></b>: optional. <code>operator → key → values</code>. Every operator and key must be true (AND). Several values for one key mean any of them (OR). If a key is missing from the request, positive operators like <code>StringEquals</code> are false and negated ones like <code>StringNotEquals</code> are true.</li>
+          <li><b>Principal</b>: only in resource-based policies, saying who the statement is about. An identity-based policy has none: it applies to whoever it is attached to.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-flow">
+    <h2 id="h-flow">How AWS decides</h2>
+    <p class="note">This is the logic AWS documents for a request inside one account, simplified. It leaves out resource control policies (RCPs), VPC endpoint policies and S3 ACLs, which can also deny.</p>
+    <div class="steps" id="steps" role="group" aria-label="Steps"></div>
+    <div class="panel step-body">
+      <div class="scroll"><ol class="flow" id="flow-main" aria-label="Policy evaluation flowchart"></ol></div>
+      <div>
+        <div id="step-text" aria-live="polite"></div>
+        <pre id="step-msg" style="margin-top:10px" aria-label="Example for this step"></pre>
+      </div>
+    </div>
+    <div class="nav">
+      <button type="button" class="ghost" id="prev">Back</button>
+      <button type="button" id="next">Next step</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-lab">
+    <h2 id="h-lab">The lab</h2>
+    <p class="note">Build a request, then switch policies on and off or edit their JSON. The evaluator runs in your browser on every change.</p>
+    <div class="panel req" role="group" aria-label="Request">
+      <div class="field" style="grid-column:1/-1"><span>Principal (fixed: who SAML + STS made you)</span><span class="fixed">arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com</span></div>
+      <label for="r-action">Action
+        <select id="r-action">
+          <option>s3:GetObject</option><option>s3:PutObject</option><option>s3:DeleteObject</option>
+          <option>ec2:DescribeInstances</option><option>ec2:TerminateInstances</option><option>iam:CreateUser</option>
+        </select>
+      </label>
+      <label for="r-region">Region (aws:RequestedRegion)
+        <select id="r-region">
+          <option>us-east-1</option><option>us-west-2</option><option>eu-west-1</option><option>ap-southeast-2</option>
+        </select>
+      </label>
+      <label for="r-preset">Resource
+        <select id="r-preset"></select>
+      </label>
+      <label for="r-ip">Source IP (aws:SourceIp)
+        <input id="r-ip" value="203.0.113.10" autocomplete="off" spellcheck="false">
+      </label>
+      <label for="r-resource" style="grid-column:1/-1">Resource ARN (edit it to try your own)
+        <input id="r-resource" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <p class="note" id="r-note" style="grid-column:1/-1"></p>
+    </div>
+    <div class="row">
+      <span class="label">Failure demos</span>
+      <button type="button" class="btn ghost small" data-demo="deny">Deny beats allow</button>
+      <button type="button" class="btn ghost small" data-demo="region">Wrong region</button>
+      <button type="button" class="btn ghost small" data-demo="typo">Typo in the ARN</button>
+      <button type="button" class="btn ghost small" data-demo="scp">Admin, but the SCP says no</button>
+      <button type="button" class="btn ghost small" data-demo="cross">Bucket in another account</button>
+      <button type="button" class="btn small" id="b-reset">Reset</button>
+    </div>
+
+    <div class="desk">
+      <div class="policies">
+        <div class="panel pol" id="pol-identity">
+          <div class="pol-head">
+            <h3>Identity-based policy<span class="sub">attached to role/Developer · account 111122223333</span></h3>
+            <button type="button" class="btn small toggle" data-attach="identity" aria-pressed="true">Attached</button>
+          </div>
+          <textarea id="t-identity" rows="6" aria-label="Identity-based policy JSON" spellcheck="false"></textarea>
+          <div class="perr" id="e-identity" role="alert"></div>
+        </div>
+        <div class="panel pol" id="pol-bucket">
+          <div class="pol-head">
+            <h3>S3 bucket policy<span class="sub">resource-based · on bucket example-reports</span></h3>
+            <button type="button" class="btn small toggle" data-attach="bucket" aria-pressed="true">Attached</button>
+          </div>
+          <div class="row">
+            <span class="label">Bucket owner</span>
+            <div class="seg" role="group" aria-label="Account that owns example-reports">
+              <button type="button" data-owner="111122223333" aria-pressed="true">111122223333 (same)</button>
+              <button type="button" data-owner="444455556666" aria-pressed="false">444455556666 (other)</button>
+            </div>
+            <button type="button" class="btn small toggle" id="x-bucket-deny" aria-pressed="false">Explicit Deny statement</button>
+          </div>
+          <textarea id="t-bucket" rows="6" aria-label="Bucket policy JSON" spellcheck="false"></textarea>
+          <div class="perr" id="e-bucket" role="alert"></div>
+        </div>
+        <div class="panel pol" id="pol-scp">
+          <div class="pol-head">
+            <h3>Service control policy<span class="sub">AWS Organizations · applies to account 111122223333</span></h3>
+            <button type="button" class="btn small toggle" data-attach="scp" aria-pressed="true">Attached</button>
+          </div>
+          <div class="row">
+            <button type="button" class="btn small toggle" id="x-scp-iam" aria-pressed="false">Deny IAM user creation</button>
+            <span class="note">The region rule uses <code>NotAction</code> so global services like IAM still work.</span>
+          </div>
+          <textarea id="t-scp" rows="6" aria-label="Service control policy JSON" spellcheck="false"></textarea>
+          <div class="perr" id="e-scp" role="alert"></div>
+        </div>
+      </div>
+      <div class="result-col">
+        <div class="panel verdict" id="verdict" aria-live="polite"></div>
+        <div class="panel"><ol class="flow compact" id="flow-lab" aria-label="Path through the flowchart"></ol></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-try">
+    <h2 id="h-try">Try this</h2>
+    <div class="panel">
+      <ol class="try">
+        <li>Ask for <code>s3:DeleteObject</code> on <code>q3.csv</code>. Denied: nothing allows it. Switch to <code>drafts/q4.csv</code>. Allowed, by the bucket policy alone, even though the role's own policy never mentions delete.</li>
+        <li>Now turn on the bucket's Explicit Deny statement. The allow is still there, but the deny wins.</li>
+        <li>Pick <code>ec2:DescribeInstances</code> in <code>eu-west-1</code>. The role allows <code>ec2:Describe*</code>, but the SCP denies every region except two. Detach the SCP (as if the account left the organization) and it works.</li>
+        <li>Delete the <code>FullAWSAccess</code> statement from the SCP. Everything fails: SCPs grant nothing, but they still have to allow.</li>
+        <li>Make the bucket owned by the other account. <code>s3:GetObject</code> now fails even though the role allows it. Add a bucket-policy statement allowing the Developer role to <code>s3:GetObject</code> and it works: across accounts both sides must allow.</li>
+        <li>Change <code>"s3:Get*"</code> to <code>"S3:GETOBJECT"</code>: still allowed, action names ignore case. Change the resource to <code>Example-Reports</code>: denied, ARNs do not.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-debug">
+    <h2 id="h-debug">When someone gets AccessDenied</h2>
+    <div class="panel tips">
+      <div>
+        <h3>1. Read the error message. It says which policy type decided.</h3>
+        <div class="scroll">
+          <table>
+            <tr><th>The message ends with</th><th>Where to look</th></tr>
+            <tr><td><code>with an explicit deny in a service control policy</code></td><td>An SCP set by the organization admins. No change to the role can fix it.</td></tr>
+            <tr><td><code>with an explicit deny in a resource-based policy</code></td><td>The policy on the resource itself, for example the bucket policy.</td></tr>
+            <tr><td><code>with an explicit deny in an identity-based policy</code></td><td>The role's own permission policies.</td></tr>
+            <tr><td><code>because no identity-based policy allows the … action</code></td><td>The role needs an Allow. Check the action name, the exact ARN and any conditions.</td></tr>
+            <tr><td><code>because no resource-based policy allows the … action</code></td><td>Usually cross-account: the other account's resource policy must allow you too.</td></tr>
+            <tr><td><code>because no service control policy allows the … action</code></td><td>The SCPs have no Allow covering it (FullAWSAccess was removed or replaced).</td></tr>
+          </table>
+        </div>
+        <p class="note" style="margin-top:8px">If more than one policy type denies the request, AWS names only one of them, so after fixing that one, check the others too. An explicit deny may also include the ARN of the policy that denied it.</p>
+        <p class="note" style="margin-top:8px">Some services return a shorter message. S3 can answer a bare <code>Access Denied</code> when the bucket is in another account. EC2 adds an <code>Encoded authorization failure message</code>, which <code>aws sts decode-authorization-message --encoded-message …</code> turns back into the full request context (it needs <code>sts:DecodeAuthorizationMessage</code>).</p>
+      </div>
+      <div>
+        <h3>2. Confirm who you actually are</h3>
+        <p>A different CLI profile, a different role or an expired session is the most common surprise. If <code>Arn</code> is not the role you expected, fix that before reading any policy.</p>
+<pre>$ aws sts get-caller-identity
+{
+    "UserId": "AROAEXAMPLEID1234567:alice@example.com",
+    "Account": "111122223333",
+    "Arn": "arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com"
+}</pre>
+      </div>
+      <div>
+        <h3>3. Replay it in the policy simulator</h3>
+        <p>The IAM policy simulator (console, or the CLI below) evaluates the role's policies for an action and resource without making the call. It can also include a resource policy with <code>--resource-policy</code>.</p>
+<pre>$ aws iam simulate-principal-policy \
+    --policy-source-arn arn:aws:iam::111122223333:role/Developer \
+    --action-names s3:DeleteObject \
+    --resource-arns arn:aws:s3:::example-reports/q3.csv \
+    --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text
+s3:DeleteObject	implicitDeny</pre>
+      </div>
+      <div>
+        <h3>4. Find the request in CloudTrail</h3>
+        <p>CloudTrail records the denied call with the caller's ARN, the action and the same error message. S3 object calls like <code>GetObject</code> are data events, which appear only if a trail logs them.</p>
+<pre>{
+  "eventSource": "iam.amazonaws.com",
+  "eventName": "CreateUser",
+  "userIdentity": {
+    "type": "AssumedRole",
+    "arn": "arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com"
+  },
+  "errorCode": "AccessDenied",
+  "errorMessage": "User: arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com is not authorized to perform: iam:CreateUser on resource: arn:aws:iam::111122223333:user/bob because no identity-based policy allows the iam:CreateUser action"
+}</pre>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>A Deny always wins</h3><p>An explicit Deny in any policy that applies, whether SCP, bucket policy or the role's own, ends the evaluation. No Allow anywhere can override it.</p></div>
+      <div class="panel"><h3>No Allow means no</h3><p>Every request starts as an implicit deny. It needs an Allow from the role's policy or the resource's policy, and SCPs only ever limit. Across accounts, both sides must allow.</p></div>
+      <div class="panel"><h3>The error says where to look</h3><p>"Explicit deny in a service control policy" and "no identity-based policy allows" point at different owners. Run <code>aws sts get-caller-identity</code> first.</p></div>
+    </div>
+    <div class="next" aria-label="Where IAM policy evaluation sits in the learning path">
+      <span>Basic</span><i>→</i><span>Digest</span><i>→</i><span>Sessions + cookies</span><i>→</i><span>Bearer tokens / JWT</span><i>→</i><span>OAuth + OIDC</span><i>→</i><span>SAML</span><i>→</i><span>STS + roles</span><i>→</i><span>SigV4</span><i>→</i><span class="here">IAM policy</span><i>→</i><span>Entra ID → AWS</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function list(x) { return x == null ? [] : Array.isArray(x) ? x : [x]; }
+
+  var ACCOUNT = '111122223333';
+  var ROLE_ARN = 'arn:aws:iam::111122223333:role/Developer';
+  var SESSION_ARN = 'arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com';
+  var KIND_NAME = { identity: 'identity-based policy', bucket: 'resource-based policy', scp: 'service control policy' };
+  var KIND_ARTICLE = { identity: 'an identity-based policy', bucket: 'a resource-based policy', scp: 'a service control policy' };
+  var KIND_LABEL = { identity: 'identity-based policy (role/Developer)', bucket: 'bucket policy (resource-based)', scp: 'service control policy' };
+
+  // ---------- Flowchart (shared by the step-through and the lab) ----------
+  var NODES = [
+    { id: 'start', q: 'Request arrives', sub: 'Starting answer: implicit deny', down: '' },
+    { id: 'deny', q: 'Explicit Deny in any applicable policy?', sub: 'SCP, resource, identity, boundary, session', down: 'No', when: 'Yes', exit: 'Deny', x: 'deny-x' },
+    { id: 'scp', q: 'In an org: do the SCPs allow it?', sub: 'SCPs never grant, they only limit', down: 'Yes, or no org', when: 'No', exit: 'Deny', x: 'deny-x' },
+    { id: 'rbp', q: 'Resource-based policy allows this principal?', sub: 'Cross-account: needed, plus step 4', down: 'No, or no policy', when: 'Yes, same account', exit: 'Allow', x: 'allow-x' },
+    { id: 'idp', q: 'Identity-based policy allows it?', sub: "The role's permission policies", down: 'Yes', when: 'No', exit: 'Deny', x: 'deny-x' },
+    { id: 'pb', q: 'Permissions boundary allows it?', sub: 'Only if one is set on the role', down: 'Yes, or none set', when: 'No', exit: 'Deny', x: 'deny-x' },
+    { id: 'sp', q: 'Session policy allows it?', sub: 'Only if one was passed to STS', down: 'Yes, or none passed', when: 'No', exit: 'Deny', x: 'deny-x' },
+    { id: 'allow', q: 'Allow', final: true }
+  ];
+  function buildFlow(el, compact) {
+    el.innerHTML = NODES.map(function (n, i) {
+      return '<li data-node="' + n.id + '"' + (n.final ? ' class="final"' : '') + '>' +
+        '<div class="q">' + (i && !n.final ? '<span class="n">' + i + '</span>' : '') + '<span>' + esc(n.q) +
+        (n.sub ? '<small>' + esc(n.sub) + '</small>' : '') + '</span></div>' +
+        (n.exit ? '<div class="exit ' + n.x + '" data-when="' + esc(n.when) + '">' + n.exit + '</div>' : '<div></div>') +
+        (n.down !== undefined && !n.final ? '<div class="down">' + (n.down ? esc(n.down) + ' ↓' : '↓') + '</div><div></div>' : '') +
+        '</li>';
+    }).join('');
+  }
+  // path: { pass: [ids], skip: [ids], stop: id, good: bool, exit: bool (took the side exit), on: id }
+  function paintFlow(el, path) {
+    var lis = el.children;
+    for (var i = 0; i < lis.length; i++) {
+      var li = lis[i], id = li.getAttribute('data-node'), cls = NODES[i].final ? ['final'] : [];
+      if (path.on === id) cls.push('on');
+      if ((path.pass || []).indexOf(id) >= 0) cls.push('pass');
+      if ((path.skip || []).indexOf(id) >= 0) cls.push('skip');
+      if (path.stop === id) cls.push('stop', path.good ? 'good' : 'bad');
+      li.className = cls.join(' ');
+      if (path.on === id) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+      var ex = li.querySelector('.exit');
+      if (ex) ex.classList.toggle('hit', path.stop === id && !!path.exit);
+    }
+  }
+
+  // ---------- Step-through ----------
+  var MSG_START = 'User: ' + SESSION_ARN + ' is not authorized to perform: ';
+  var STEPS = [
+    { node: 'start', name: 'Start',
+      text: '<p>Every request starts as a deny. AWS builds the request context (principal, action, resource, condition keys) and collects every policy that applies to it.</p><p>Then it walks this chart, every time. Signing in successfully did not grant anything.</p>',
+      msg: 'Principal  ' + SESSION_ARN + '\nAction     s3:GetObject\nResource   arn:aws:s3:::example-reports/q3.csv\nContext    aws:RequestedRegion = us-east-1' },
+    { node: 'deny', name: '1. Deny?',
+      text: '<p>AWS looks at <strong>all</strong> applicable policies at once. If any statement with <code>"Effect": "Deny"</code> matches the request, the answer is Deny, and nothing can override it.</p><p>The order of statements and policies does not matter. A Deny is a Deny.</p>',
+      msg: '{\n  "Effect": "Deny",\n  "Principal": "*",\n  "Action": "s3:DeleteObject",\n  "Resource": "arn:aws:s3:::example-reports/*"\n}\n\n→ ' + MSG_START + 's3:DeleteObject on resource: arn:aws:s3:::example-reports/q3.csv with an explicit deny in a resource-based policy' },
+    { node: 'scp', name: '2. SCP',
+      text: '<p>If the account belongs to AWS Organizations, its service control policies set the <strong>maximum</strong> anyone in the account can do. They never grant anything.</p><p>So an SCP must allow the action (most orgs keep the default <code>FullAWSAccess</code> allow and add Deny guardrails), and the role still needs its own Allow.</p>',
+      msg: '{\n  "Sid": "FullAWSAccess",\n  "Effect": "Allow",\n  "Action": "*",\n  "Resource": "*"\n}\n\nWithout it:\n→ ' + MSG_START + 's3:GetObject on resource: arn:aws:s3:::example-reports/q3.csv because no service control policy allows the s3:GetObject action' },
+    { node: 'rbp', name: '3. Resource policy',
+      text: '<p>Some resources carry their own policy: S3 bucket policies, KMS key policies, SQS queue policies. In the <strong>same account</strong>, an Allow there that names this principal is enough on its own.</p><p><strong>Cross-account</strong> is stricter: the resource policy in the other account must allow you, <em>and</em> your identity policy at home must allow it too. (Simplified: a boundary or session policy can still limit a resource-policy Allow that names the role rather than the session.)</p>',
+      msg: '{\n  "Effect": "Allow",\n  "Principal": { "AWS": "arn:aws:iam::111122223333:role/Developer" },\n  "Action": "s3:DeleteObject",\n  "Resource": "arn:aws:s3:::example-reports/drafts/*"\n}' },
+    { node: 'idp', name: '4. Identity policy',
+      text: "<p>The role's permission policies. This is where most Allows live. If nothing so far has allowed the request and no statement here matches, the starting answer stands: <strong>implicit deny</strong>.</p><p>That is the most common AccessDenied: not a Deny anyone wrote, just a missing Allow.</p>",
+      msg: '→ ' + MSG_START + 's3:DeleteObject on resource: arn:aws:s3:::example-reports/q3.csv because no identity-based policy allows the s3:DeleteObject action' },
+    { node: 'pb', name: '5. Boundary',
+      text: "<p>A permissions boundary is an optional managed policy set on a role as a ceiling. The role can only do what both its identity policies <strong>and</strong> the boundary allow. Admins use it to let teams create roles safely.</p><p>No boundary set: skip this step.</p>",
+      msg: '→ ... because no permissions boundary allows the s3:GetObject action' },
+    { node: 'sp', name: '6. Session policy',
+      text: '<p>When a session is created, the caller can pass a session policy (for example the <code>Policy</code> parameter of <code>AssumeRoleWithSAML</code>). The session gets only what both the role and the session policy allow.</p><p>None passed: skip this step.</p>',
+      msg: '→ ... because no session policy allows the s3:GetObject action' },
+    { node: 'allow', name: 'Allow',
+      text: '<p>Made it through: no Deny, the SCPs allow it, and an Allow came from the resource or identity policy, inside any boundary or session policy. The request goes to the service.</p><p>All of this runs on every call, in milliseconds.</p>',
+      msg: '$ aws s3api get-object --bucket example-reports --key q3.csv q3.csv\n{\n    "AcceptRanges": "bytes",\n    "ContentLength": 2048,\n    "ContentType": "text/csv"\n}' }
+  ];
+  var stepIdx = 0;
+  buildFlow($('flow-main'), false);
+  STEPS.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.name;
+    b.addEventListener('click', function () { stepIdx = i; renderStep(); });
+    $('steps').appendChild(b);
+  });
+  function renderStep() {
+    var s = STEPS[stepIdx], order = NODES.map(function (n) { return n.id; }), at = order.indexOf(s.node);
+    paintFlow($('flow-main'), { on: s.node, pass: order.slice(0, at) });
+    $('step-text').innerHTML = s.text;
+    $('step-msg').textContent = s.msg;
+    var btns = $('steps').children;
+    for (var i = 0; i < btns.length; i++) {
+      if (i === stepIdx) btns[i].setAttribute('aria-current', 'step'); else btns[i].removeAttribute('aria-current');
+    }
+    $('prev').disabled = stepIdx === 0;
+    $('next').textContent = stepIdx === STEPS.length - 1 ? 'Start over' : 'Next step';
+  }
+  $('next').addEventListener('click', function () { stepIdx = (stepIdx + 1) % STEPS.length; renderStep(); });
+  $('prev').addEventListener('click', function () { if (stepIdx > 0) { stepIdx--; renderStep(); } });
+  renderStep();
+
+  // ---------- Evaluator ----------
+  function glob(pattern, value, ignoreCase) {
+    var re = '^' + String(pattern).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$';
+    return new RegExp(re, ignoreCase ? 'i' : '').test(String(value));
+  }
+  function ip4(s) {
+    var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(s).trim());
+    if (!m) return null;
+    var n = 0;
+    for (var i = 1; i <= 4; i++) { var o = +m[i]; if (o > 255) return null; n = n * 256 + o; }
+    return n;
+  }
+  function inCidr(ip, cidr) {
+    var parts = String(cidr).split('/'), base = ip4(parts[0]);
+    var ok = parts.length === 1 || (parts.length === 2 && /^\d{1,2}$/.test(parts[1]) && +parts[1] <= 32);
+    if (base === null || !ok) throw new Error('"' + cidr + '" is not an IPv4 CIDR');
+    var bits = parts.length === 2 ? +parts[1] : 32;
+    if (ip === null) return false;
+    var size = Math.pow(2, 32 - bits);
+    return Math.floor(ip / size) === Math.floor(base / size);
+  }
+  var NEGATED = { StringNotEquals: 1, StringNotEqualsIgnoreCase: 1, StringNotLike: 1, NotIpAddress: 1, ArnNotEquals: 1, ArnNotLike: 1 };
+  var OPS = {
+    StringEquals: function (v, w) { return v === w; },
+    StringNotEquals: function (v, w) { return v === w; },
+    StringEqualsIgnoreCase: function (v, w) { return v.toLowerCase() === w.toLowerCase(); },
+    StringNotEqualsIgnoreCase: function (v, w) { return v.toLowerCase() === w.toLowerCase(); },
+    StringLike: function (v, w) { return glob(w, v, false); },
+    StringNotLike: function (v, w) { return glob(w, v, false); },
+    ArnEquals: function (v, w) { return glob(w, v, false); },
+    ArnLike: function (v, w) { return glob(w, v, false); },
+    ArnNotEquals: function (v, w) { return glob(w, v, false); },
+    ArnNotLike: function (v, w) { return glob(w, v, false); },
+    Bool: function (v, w) { return v.toLowerCase() === w.toLowerCase(); },
+    IpAddress: function (v, w) { return inCidr(ip4(v), w); },
+    NotIpAddress: function (v, w) { return inCidr(ip4(v), w); }
+  };
+  function contextValue(ctx, key) {
+    var k = key.toLowerCase();
+    for (var name in ctx) if (name.toLowerCase() === k) return ctx[name];
+    return undefined;
+  }
+  // Returns true / false, or throws for an unsupported operator.
+  function conditionsHold(cond, ctx) {
+    if (cond == null) return true;
+    for (var op in cond) {
+      var block = cond[op];
+      if (op === 'Null') {
+        for (var nk in block) {
+          var wantAbsent = list(block[nk]).some(function (w) { return String(w).toLowerCase() === 'true'; });
+          if ((contextValue(ctx, nk) === undefined) !== wantAbsent) return false;
+        }
+        continue;
+      }
+      if (!OPS[op]) throw new Error('condition operator "' + op + '" is not supported in this lab');
+      for (var key in block) {
+        var v = contextValue(ctx, key), wants = list(block[key]).map(String);
+        if (NEGATED[op]) {
+          if (v === undefined) continue; // negated operators are true when the key is missing
+          if (wants.some(function (w) { return OPS[op](String(v), w); })) return false;
+        } else {
+          if (v === undefined) return false;
+          if (!wants.some(function (w) { return OPS[op](String(v), w); })) return false;
+        }
+      }
+    }
+    return true;
+  }
+  // 'direct' = names this principal; 'account' = names the caller's account (delegates to IAM); null = no match
+  function principalMatch(p) {
+    if (p === '*') return 'direct';
+    if (!p || typeof p !== 'object') return null;
+    var best = null;
+    list(p.AWS).forEach(function (a) {
+      a = String(a);
+      if (a === '*' || a === ROLE_ARN || a === SESSION_ARN) best = 'direct';
+      else if (!best && (a === ACCOUNT || a === 'arn:aws:iam::' + ACCOUNT + ':root')) best = 'account';
+    });
+    return best;
+  }
+  function validate(doc, kind) {
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('the policy must be a JSON object');
+    if (doc.Version !== '2012-10-17') throw new Error('"Version" should be "2012-10-17"');
+    var sts = list(doc.Statement);
+    if (!sts.length) throw new Error('no "Statement"');
+    sts.forEach(function (s, i) {
+      var where = 'statement ' + (s && s.Sid ? '"' + s.Sid + '"' : i + 1) + ': ';
+      if (!s || typeof s !== 'object') throw new Error(where + 'must be an object');
+      if (s.Effect !== 'Allow' && s.Effect !== 'Deny') throw new Error(where + '"Effect" must be "Allow" or "Deny"');
+      if (('Action' in s) === ('NotAction' in s)) throw new Error(where + 'needs exactly one of "Action" or "NotAction"');
+      if (('Resource' in s) === ('NotResource' in s)) throw new Error(where + 'needs exactly one of "Resource" or "NotResource"');
+      if (kind === 'bucket' && !('Principal' in s)) throw new Error(where + 'a bucket policy statement needs "Principal"');
+      if (kind !== 'bucket' && ('Principal' in s || 'NotPrincipal' in s)) throw new Error(where + (kind === 'scp' ? 'an SCP' : 'an identity-based policy') + ' cannot have "Principal"');
+      if ('NotPrincipal' in s) throw new Error(where + '"NotPrincipal" is not supported in this lab');
+      if (s.Condition != null && (typeof s.Condition !== 'object' || Array.isArray(s.Condition))) throw new Error(where + '"Condition" must be an object');
+    });
+    return sts;
+  }
+  function statementMatches(s, req, ctx, kind) {
+    var a = 'Action' in s ? list(s.Action).some(function (p) { return glob(p, req.action, true); })
+                          : !list(s.NotAction).some(function (p) { return glob(p, req.action, true); });
+    if (!a) return null;
+    var r = 'Resource' in s ? list(s.Resource).some(function (p) { return glob(p, req.resource, false); })
+                            : !list(s.NotResource).some(function (p) { return glob(p, req.resource, false); });
+    if (!r) return null;
+    var who = 'direct';
+    if (kind === 'bucket') { who = principalMatch(s.Principal); if (!who) return null; }
+    if (!conditionsHold(s.Condition, ctx)) return null;
+    return who;
+  }
+  // A statement naming the role directly outranks one that only names the account,
+  // so keep looking after an 'account' match in case a later statement names the role.
+  function findMatch(pol, effect, req, ctx) {
+    var accountMatch = null;
+    for (var i = 0; i < pol.statements.length; i++) {
+      var s = pol.statements[i];
+      if (s.Effect !== effect) continue;
+      var who = statementMatches(s, req, ctx, pol.kind);
+      if (who === 'direct') return { kind: pol.kind, stmt: s, index: i, who: who };
+      if (who && !accountMatch) accountMatch = { kind: pol.kind, stmt: s, index: i, who: who };
+    }
+    return accountMatch;
+  }
+  function serviceOf(action) { return String(action).split(':')[0].toLowerCase(); }
+  function bucketOf(resource) { var m = /^arn:aws:s3:::([^/]+)/.exec(resource); return m ? m[1] : null; }
+
+  // policies: { identity: {on, text}, bucket: {on, text, owner}, scp: {on, text} }
+  function evaluate(req, policies) {
+    var svc = serviceOf(req.action);
+    var ctx = {
+      'aws:RequestedRegion': svc === 'iam' ? 'us-east-1' : req.region,
+      'aws:SourceIp': req.ip,
+      'aws:PrincipalArn': ROLE_ARN,
+      'aws:PrincipalAccount': ACCOUNT,
+      'aws:SecureTransport': 'true'
+    };
+    var bucket = svc === 's3' ? bucketOf(req.resource) : null;
+    var resourceAccount = bucket === 'example-reports' ? policies.bucket.owner : ACCOUNT;
+    var cross = resourceAccount !== ACCOUNT;
+    var out = { req: req, ctx: ctx, cross: cross, trace: [], pass: [], skip: [], errors: {} };
+    var pols = {};
+    ['identity', 'bucket', 'scp'].forEach(function (k) {
+      if (!policies[k].on) return;
+      if (k === 'bucket' && bucket !== 'example-reports') return;
+      try { pols[k] = { kind: k, statements: validate(JSON.parse(policies[k].text), k) }; }
+      catch (e) { out.errors[k] = e.message; }
+    });
+    if (Object.keys(out.errors).length) { out.decision = 'error'; return out; }
+    function done(decision, node, kind, match, explicit) {
+      out.decision = decision; out.stop = node; out.kind = kind; out.match = match; out.explicit = !!explicit;
+      return out;
+    }
+    try {
+      out.trace.push('Request context built. Starting answer: implicit deny.' + (svc === 'iam' ? ' IAM is a global service with its endpoint in us-east-1, so aws:RequestedRegion is us-east-1.' : ''));
+      out.pass.push('start');
+      // 1. explicit deny anywhere
+      var order = ['scp', 'bucket', 'identity'];
+      for (var i = 0; i < order.length; i++) {
+        if (!pols[order[i]]) continue;
+        var d = findMatch(pols[order[i]], 'Deny', req, ctx);
+        if (d) {
+          out.trace.push('Deny statement ' + label(d) + ' in the ' + KIND_LABEL[d.kind] + ' matches. Evaluation stops.');
+          return done('deny', 'deny', d.kind, d, true);
+        }
+      }
+      out.trace.push('No Deny statement matches in any attached policy.');
+      out.pass.push('deny');
+      // 2. SCP
+      if (pols.scp) {
+        var sa = findMatch(pols.scp, 'Allow', req, ctx);
+        if (!sa) { out.trace.push('The SCP has no Allow covering ' + req.action + '.'); return done('deny', 'scp', 'scp', null, false); }
+        out.trace.push('The SCP allows it (' + label(sa) + '). That only means "not out of bounds".');
+        out.pass.push('scp');
+      } else {
+        out.trace.push('No SCP attached: treat the account as outside an organization.');
+        out.skip.push('scp');
+      }
+      // 3. resource-based policy
+      var ra = null;
+      if (pols.bucket) {
+        ra = findMatch(pols.bucket, 'Allow', req, ctx);
+        if (ra && !cross && ra.who === 'direct') {
+          out.trace.push('The bucket policy allows this principal (' + label(ra) + '). Same account, so that is enough.');
+          return done('allow', 'rbp', 'bucket', ra, false);
+        }
+        if (ra && !cross) { out.trace.push('The bucket policy only names the account (' + label(ra) + '), which hands the decision to IAM policies.'); ra = null; }
+        else if (!ra) out.trace.push('The bucket policy has no Allow for this request.');
+        else out.trace.push('The bucket in account ' + resourceAccount + ' allows it (' + label(ra) + '). Cross-account, so the role must allow it too.');
+        out.pass.push('rbp');
+      } else {
+        out.trace.push(bucket === 'example-reports' ? 'The bucket policy is detached.' : 'No resource-based policy applies to this resource.');
+        if (!cross) out.skip.push('rbp');
+      }
+      if (cross && !ra) {
+        out.trace.push('The resource is in account ' + resourceAccount + ', and its policy does not allow you.');
+        out.noExit = true; // a cross-account stop here is a deny, not the "same account" allow exit
+        return done('deny', 'rbp', 'bucket', null, false);
+      }
+      // 4. identity-based policy
+      var ia = pols.identity ? findMatch(pols.identity, 'Allow', req, ctx) : null;
+      if (!ia) {
+        out.trace.push(pols.identity ? 'No Allow statement in the role\'s policy matches.' : 'The role has no identity-based policy attached.');
+        return done('deny', 'idp', 'identity', null, false);
+      }
+      out.trace.push('The role\'s policy allows it (' + label(ia) + ').');
+      out.pass.push('idp');
+      out.skip.push('pb', 'sp');
+      out.trace.push('No permissions boundary or session policy in this lab, so steps 5 and 6 are skipped.');
+      return done('allow', 'allow', 'identity', ia, false);
+    } catch (e) {
+      out.decision = 'error'; out.errors.condition = e.message; return out;
+    }
+  }
+  function label(m) { return m.stmt.Sid ? '"' + m.stmt.Sid + '"' : 'statement ' + (m.index + 1); }
+
+  function denyMessage(out) {
+    var r = out.req;
+    var msg = 'User: ' + SESSION_ARN + ' is not authorized to perform: ' + r.action + (r.resource !== '*' ? ' on resource: ' + r.resource : '');
+    return out.explicit ? msg + ' with an explicit deny in ' + KIND_ARTICLE[out.kind]
+                        : msg + ' because no ' + KIND_NAME[out.kind] + ' allows the ' + r.action + ' action';
+  }
+  var OP = { 's3:getobject': 'GetObject', 's3:putobject': 'PutObject', 's3:deleteobject': 'DeleteObject',
+    'ec2:describeinstances': 'DescribeInstances', 'ec2:terminateinstances': 'TerminateInstances', 'iam:createuser': 'CreateUser' };
+  function cliCommand(r) {
+    var a = r.action.toLowerCase(), m = /^arn:aws:s3:::([^/]+)\/?(.*)$/.exec(r.resource) || [null, 'example-reports', 'file'];
+    var inst = (/instance\/(i-[0-9a-z]+)/.exec(r.resource) || [null, 'i-0abc123def4567890'])[1];
+    var user = (/:user\/(.+)$/.exec(r.resource) || [null, 'bob'])[1];
+    var key = m[2] || 'file';
+    return {
+      's3:getobject': 'aws s3api get-object --bucket ' + m[1] + ' --key ' + key + ' ' + key.split('/').pop(),
+      's3:putobject': 'aws s3api put-object --bucket ' + m[1] + ' --key ' + key + ' --body ' + key.split('/').pop(),
+      's3:deleteobject': 'aws s3api delete-object --bucket ' + m[1] + ' --key ' + key,
+      'ec2:describeinstances': 'aws ec2 describe-instances --region ' + r.region,
+      'ec2:terminateinstances': 'aws ec2 terminate-instances --region ' + r.region + ' --instance-ids ' + inst,
+      'iam:createuser': 'aws iam create-user --user-name ' + user
+    }[a] || 'aws ...';
+  }
+  function cliSuccess(r) {
+    var inst = (/instance\/(i-[0-9a-z]+)/.exec(r.resource) || [null, 'i-0abc123def4567890'])[1];
+    var user = (/:user\/(.+)$/.exec(r.resource) || [null, 'bob'])[1];
+    return {
+      's3:getobject': '{\n    "AcceptRanges": "bytes",\n    "ContentLength": 2048,\n    "ContentType": "text/csv"\n}',
+      's3:putobject': '{\n    "ETag": "\\"6805f2cfc46c0f04559748bb039d69ae\\""\n}',
+      's3:deleteobject': '(no output: the object is deleted)',
+      'ec2:describeinstances': '{\n    "Reservations": [ ... ]\n}',
+      'ec2:terminateinstances': '{\n    "TerminatingInstances": [{\n        "InstanceId": "' + inst + '",\n        "CurrentState": { "Code": 32, "Name": "shutting-down" }\n    }]\n}',
+      'iam:createuser': '{\n    "User": {\n        "UserName": "' + user + '",\n        "Arn": "arn:aws:iam::111122223333:user/' + user + '"\n    }\n}'
+    }[r.action.toLowerCase()] || '(succeeds)';
+  }
+  function cliError(out) {
+    var r = out.req, op = OP[r.action.toLowerCase()] || r.action.split(':')[1], svc = serviceOf(r.action), msg = denyMessage(out);
+    if (svc === 'ec2') return 'An error occurred (UnauthorizedOperation) when calling the ' + op + ' operation: You are not authorized to perform this operation. ' + msg + '. Encoded authorization failure message: EXAMPLEm9Qc2l…';
+    if (svc === 's3' && out.cross) return 'An error occurred (AccessDenied) when calling the ' + op + ' operation: Access Denied\n\n(S3 may hide the detail across accounts. What the evaluator found:)\n' + msg;
+    return 'An error occurred (AccessDenied) when calling the ' + op + ' operation: ' + msg;
+  }
+
+  // ---------- Lab state and defaults ----------
+  var DEFAULTS = {
+    identity: {
+      Version: '2012-10-17',
+      Statement: [
+        { Sid: 'ReadWriteReports', Effect: 'Allow', Action: ['s3:Get*', 's3:PutObject'], Resource: 'arn:aws:s3:::example-reports/*' },
+        { Sid: 'ViewInstances', Effect: 'Allow', Action: 'ec2:Describe*', Resource: '*' },
+        { Sid: 'TerminateInUsEast1', Effect: 'Allow', Action: 'ec2:TerminateInstances',
+          Resource: 'arn:aws:ec2:*:111122223333:instance/*',
+          Condition: { StringEquals: { 'aws:RequestedRegion': 'us-east-1' } } }
+      ]
+    },
+    bucket: {
+      Version: '2012-10-17',
+      Statement: [
+        { Sid: 'DevelopersCleanUpDrafts', Effect: 'Allow', Principal: { AWS: ROLE_ARN },
+          Action: 's3:DeleteObject', Resource: 'arn:aws:s3:::example-reports/drafts/*' }
+      ]
+    },
+    scp: {
+      Version: '2012-10-17',
+      Statement: [
+        { Sid: 'FullAWSAccess', Effect: 'Allow', Action: '*', Resource: '*' },
+        { Sid: 'DenyOutsideApprovedRegions', Effect: 'Deny',
+          NotAction: ['iam:*', 'sts:*', 'organizations:*', 'route53:*', 'cloudfront:*', 'support:*'],
+          Resource: '*',
+          Condition: { StringNotEquals: { 'aws:RequestedRegion': ['us-east-1', 'us-west-2'] } } }
+      ]
+    }
+  };
+  var EXTRA = {
+    bucket: { Sid: 'DenyDeleteReports', Effect: 'Deny', Principal: '*', Action: 's3:DeleteObject', Resource: 'arn:aws:s3:::example-reports/*' },
+    scp: { Sid: 'DenyIamUserCreation', Effect: 'Deny', Action: ['iam:CreateUser', 'iam:CreateAccessKey'], Resource: '*' }
+  };
+  function pretty(o) { return JSON.stringify(o, null, 2); }
+  function presets(action, region) {
+    var svc = serviceOf(action);
+    if (svc === 's3') return ['arn:aws:s3:::example-reports/q3.csv', 'arn:aws:s3:::example-reports/drafts/q4.csv', 'arn:aws:s3:::example-payroll/2026-11.csv'];
+    if (action === 'ec2:DescribeInstances') return ['*'];
+    if (svc === 'ec2') return ['arn:aws:ec2:' + region + ':111122223333:instance/i-0abc123def4567890'];
+    return ['arn:aws:iam::111122223333:user/bob'];
+  }
+  var lab = { owner: ACCOUNT, on: { identity: true, bucket: true, scp: true } };
+
+  function fillPresets(keepIndex) {
+    var opts = presets($('r-action').value, $('r-region').value), sel = $('r-preset');
+    var idx = keepIndex && sel.selectedIndex >= 0 && sel.value !== 'custom' ? Math.min(sel.selectedIndex, opts.length - 1) : 0;
+    var wasCustom = keepIndex && sel.value === 'custom';
+    sel.innerHTML = opts.map(function (r) { return '<option value="' + esc(r) + '">' + esc(r === '*' ? '* (DescribeInstances has no resource-level permissions)' : r.replace(/^arn:aws:[a-z0-9]+:[^:]*:[^:]*:/, '')) + '</option>'; }).join('') +
+      '<option value="custom">Custom (type below)</option>';
+    if (wasCustom) { sel.value = 'custom'; return; }
+    sel.selectedIndex = idx;
+    $('r-resource').value = opts[idx];
+  }
+  function syncPresetFromInput() {
+    var v = $('r-resource').value, sel = $('r-preset'), found = false;
+    for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === v) { sel.selectedIndex = i; found = true; }
+    if (!found) sel.value = 'custom';
+  }
+  function hasSid(kind, sid) {
+    try { return list(JSON.parse($('t-' + kind).value).Statement).some(function (s) { return s && s.Sid === sid; }); }
+    catch (e) { return null; }
+  }
+  function toggleExtra(kind) {
+    var doc;
+    try { doc = JSON.parse($('t-' + kind).value); } catch (e) { return; }
+    var sts = list(doc.Statement), sid = EXTRA[kind].Sid;
+    if (sts.some(function (s) { return s && s.Sid === sid; })) sts = sts.filter(function (s) { return !s || s.Sid !== sid; });
+    else sts.push(EXTRA[kind]);
+    doc.Statement = sts;
+    $('t-' + kind).value = pretty(doc);
+  }
+  function setDefaults() {
+    ['identity', 'bucket', 'scp'].forEach(function (k) { $('t-' + k).value = pretty(DEFAULTS[k]); lab.on[k] = true; });
+    lab.owner = ACCOUNT;
+    $('r-action').value = 's3:GetObject';
+    $('r-region').value = 'us-east-1';
+    $('r-ip').value = '203.0.113.10';
+    fillPresets(false);
+  }
+  function setRequest(action, region, resource) {
+    $('r-action').value = action; $('r-region').value = region; fillPresets(false);
+    if (resource) { $('r-resource').value = resource; syncPresetFromInput(); }
+  }
+  var DEMOS = {
+    deny: function () { setRequest('s3:DeleteObject', 'us-east-1', 'arn:aws:s3:::example-reports/drafts/q4.csv'); if (!hasSid('bucket', 'DenyDeleteReports')) toggleExtra('bucket'); },
+    region: function () { setRequest('ec2:DescribeInstances', 'eu-west-1'); },
+    typo: function () {
+      var d = JSON.parse(pretty(DEFAULTS.identity)); d.Statement[0].Resource = 'arn:aws:s3:::example-report/*';
+      $('t-identity').value = pretty(d); setRequest('s3:GetObject', 'us-east-1');
+    },
+    scp: function () {
+      var d = JSON.parse(pretty(DEFAULTS.identity)); d.Statement.push({ Sid: 'IamAdmin', Effect: 'Allow', Action: 'iam:*', Resource: '*' });
+      $('t-identity').value = pretty(d); if (!hasSid('scp', 'DenyIamUserCreation')) toggleExtra('scp');
+      setRequest('iam:CreateUser', 'us-east-1');
+    },
+    cross: function () { lab.owner = '444455556666'; setRequest('s3:GetObject', 'us-east-1', 'arn:aws:s3:::example-reports/q3.csv'); }
+  };
+
+  function fit() {
+    ['identity', 'bucket', 'scp'].forEach(function (k) {
+      var t = $('t-' + k); t.style.height = 'auto'; t.style.height = (t.scrollHeight + 4) + 'px';
+    });
+  }
+  function readPolicies() {
+    return {
+      identity: { on: lab.on.identity, text: $('t-identity').value },
+      bucket: { on: lab.on.bucket, text: $('t-bucket').value, owner: lab.owner },
+      scp: { on: lab.on.scp, text: $('t-scp').value }
+    };
+  }
+  function readRequest() {
+    return { action: $('r-action').value, resource: $('r-resource').value.trim(), region: $('r-region').value, ip: $('r-ip').value.trim() };
+  }
+
+  buildFlow($('flow-lab'), true);
+  function render() {
+    var req = readRequest(), out = evaluate(req, readPolicies()), v = $('verdict');
+    // toggles
+    var atts = document.querySelectorAll('[data-attach]');
+    for (var i = 0; i < atts.length; i++) {
+      var k = atts[i].getAttribute('data-attach');
+      atts[i].setAttribute('aria-pressed', String(lab.on[k]));
+      atts[i].textContent = lab.on[k] ? 'Attached' : 'Detached';
+      $('pol-' + k).classList.toggle('off', !lab.on[k]);
+    }
+    var owners = document.querySelectorAll('[data-owner]');
+    for (var j = 0; j < owners.length; j++) owners[j].setAttribute('aria-pressed', String(owners[j].getAttribute('data-owner') === lab.owner));
+    [['bucket', 'x-bucket-deny', 'DenyDeleteReports'], ['scp', 'x-scp-iam', 'DenyIamUserCreation']].forEach(function (t) {
+      var has = hasSid(t[0], t[2]);
+      $(t[1]).disabled = has === null;
+      $(t[1]).setAttribute('aria-pressed', String(!!has));
+    });
+    ['identity', 'bucket', 'scp'].forEach(function (k) {
+      var bad = '';
+      if (out.errors[k]) bad = out.errors[k];
+      else { try { JSON.parse($('t-' + k).value); } catch (e) { bad = e.message; } }
+      $('e-' + k).textContent = bad ? 'Invalid policy: ' + bad : '';
+      $('t-' + k).classList.toggle('invalid', !!bad);
+      $('pol-' + k).classList.remove('decider-allow', 'decider-deny');
+    });
+    var svc = serviceOf(req.action);
+    $('r-note').textContent = svc === 'iam' ? 'IAM is global: its endpoint is in us-east-1, so aws:RequestedRegion is us-east-1 whatever region you pick.'
+      : (svc === 's3' && bucketOf(req.resource) === 'example-reports' && out.cross ? 'example-reports is in account 444455556666, so this is a cross-account request.' : '');
+
+    v.setAttribute('data-decision', out.decision);
+    v.setAttribute('data-kind', out.kind || '');
+    v.setAttribute('data-explicit', String(!!out.explicit));
+    v.setAttribute('data-sid', out.match && out.match.stmt.Sid || '');
+    if (out.decision === 'error') {
+      var errs = Object.keys(out.errors).map(function (k) { return (KIND_LABEL[k] || 'Condition') + ': ' + out.errors[k]; });
+      var labOnly = errs.some(function (e) { return /not supported in this lab/.test(e); });
+      v.innerHTML = '<span class="pill info">cannot evaluate</span><p>' + (labOnly
+        ? 'This lab only understands a subset of the policy language. AWS may accept this policy; the lab just cannot evaluate it. Remove the unsupported part to continue.'
+        : 'AWS would reject this policy when you saved it. Fix it first.') + '</p><pre>' + esc(errs.join('\n')) + '</pre>';
+      paintFlow($('flow-lab'), {});
+      return;
+    }
+    var cmd = '$ ' + cliCommand(req);
+    if (out.decision === 'allow') {
+      var both = out.cross ? ' Cross-account: the bucket policy in 444455556666 allowed it too.' : '';
+      v.innerHTML = '<span class="pill ok">ALLOW</span><p>Allowed by ' + esc(label(out.match)) + ' in the ' + esc(KIND_LABEL[out.kind]) + '.' + esc(both) + '</p>' +
+        '<pre aria-label="Deciding statement">' + esc(pretty(out.match.stmt)) + '</pre><pre aria-label="CLI result">' + esc(cmd + '\n' + cliSuccess(req)) + '</pre>';
+      $('pol-' + out.kind).classList.add('decider-allow');
+    } else {
+      var why = out.explicit ? 'Explicit deny: ' + label(out.match) + ' in the ' + KIND_LABEL[out.kind] + '.'
+        : 'Implicit deny: no ' + KIND_NAME[out.kind] + ' allows it.';
+      v.innerHTML = '<span class="pill bad">DENY (' + (out.explicit ? 'explicit' : 'implicit') + ')</span><p>' + esc(why) + '</p>' +
+        (out.match ? '<pre aria-label="Deciding statement">' + esc(pretty(out.match.stmt)) + '</pre>' : '') +
+        '<pre aria-label="CLI result" id="err-msg">' + esc(cmd + '\n' + cliError(out)) + '</pre>';
+      $('pol-' + out.kind).classList.add('decider-deny');
+    }
+    v.innerHTML += '<ol class="trace">' + out.trace.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>';
+    v.setAttribute('data-message', out.decision === 'deny' ? denyMessage(out) : '');
+    paintFlow($('flow-lab'), { pass: out.pass, skip: out.skip, stop: out.stop, good: out.decision === 'allow', exit: out.stop !== 'allow' && !out.noExit });
+  }
+
+  $('r-action').addEventListener('change', function () { fillPresets(false); render(); });
+  $('r-region').addEventListener('change', function () { fillPresets(true); render(); });
+  $('r-preset').addEventListener('change', function () {
+    if ($('r-preset').value !== 'custom') $('r-resource').value = $('r-preset').value;
+    else $('r-resource').focus();
+    render();
+  });
+  $('r-resource').addEventListener('input', function () { syncPresetFromInput(); render(); });
+  $('r-ip').addEventListener('input', render);
+  ['identity', 'bucket', 'scp'].forEach(function (k) { $('t-' + k).addEventListener('input', render); });
+  var atts = document.querySelectorAll('[data-attach]');
+  for (var i = 0; i < atts.length; i++) atts[i].addEventListener('click', function (e) {
+    var k = e.currentTarget.getAttribute('data-attach'); lab.on[k] = !lab.on[k]; render();
+  });
+  var owners = document.querySelectorAll('[data-owner]');
+  for (var j = 0; j < owners.length; j++) owners[j].addEventListener('click', function (e) {
+    lab.owner = e.currentTarget.getAttribute('data-owner'); render();
+  });
+  $('x-bucket-deny').addEventListener('click', function () { toggleExtra('bucket'); fit(); render(); });
+  $('x-scp-iam').addEventListener('click', function () { toggleExtra('scp'); fit(); render(); });
+  $('b-reset').addEventListener('click', function () { setDefaults(); fit(); render(); });
+  var demos = document.querySelectorAll('[data-demo]');
+  for (var d = 0; d < demos.length; d++) demos[d].addEventListener('click', function (e) {
+    setDefaults(); DEMOS[e.currentTarget.getAttribute('data-demo')](); fit(); render();
+  });
+
+  setDefaults();
+  fit();
+  render();
+  window.__iamLab = { evaluate: evaluate, render: render, setDefaults: setDefaults };
+})();
+</script>
+<script type="text/plain" id="learn-prompt">
+I am learning AWS IAM policy evaluation: how AWS decides whether a signed request from an assumed role is allowed. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Basic -> Digest -> Sessions + cookies -> Bearer tokens / JWT -> OAuth + OIDC -> SAML -> STS + roles -> SigV4 -> IAM policy evaluation -> Entra ID -> AWS end to end.
+
+Cover exactly these points:
+1. Authentication vs authorization: SAML, STS and SigV4 proved who is calling (for example arn:aws:sts::111122223333:assumed-role/Developer/alice@example.com). Signing in grants nothing by itself. IAM policy evaluation decides what that principal may do, on every single request, using a request context: principal, action, resource, and condition keys such as aws:RequestedRegion, aws:SourceIp, aws:PrincipalArn and aws:SecureTransport.
+2. Anatomy of a policy statement: Effect (Allow or Deny); Action as service:Operation, case-insensitive, with * and ? wildcards (s3:Get* matches GetObject and GetBucketPolicy), and NotAction meaning every action except these; Resource as ARNs, case-sensitive, with the same wildcards (arn:aws:s3:::example-reports/* covers every object but not the bucket itself); optional Condition as operator -> key -> values, where all operators and keys must be true, several values for one key mean any of them, and a missing key makes positive operators false and negated ones true; Principal appears only in resource-based policies.
+3. The evaluation order for a request in one account, simplified: start at implicit deny; an explicit Deny in any applicable policy wins and nothing overrides it; if the account is in AWS Organizations the SCPs must allow the action (they never grant, only limit, so most orgs keep FullAWSAccess plus Deny guardrails); an Allow in a resource-based policy such as an S3 bucket policy that names the principal is enough in the same account; otherwise an identity-based policy (the role's permission policies) must allow it; a permissions boundary and a session policy, if present, must also allow it. The simplification leaves out resource control policies, VPC endpoint policies and S3 ACLs, and the detail that a boundary or session policy can still limit a resource-policy Allow that names the role rather than the session.
+4. Cross-account access needs an Allow on both sides: the identity policy in the caller's account and the resource policy in the resource's account.
+5. Common failures: a missing Allow (implicit deny), an explicit Deny that beats an Allow, an SCP region guardrail (for example denying everything outside us-east-1 and us-west-2 with NotAction exempting global services like IAM, whose aws:RequestedRegion is us-east-1), a typo or case difference in a resource ARN, and a condition that does not match.
+6. Reading AWS's AccessDenied message: "User: <arn> is not authorized to perform: <action> on resource: <arn> because no identity-based policy allows the <action> action", the "because no resource-based policy allows" and "because no service control policy allows" variants, and "with an explicit deny in a service control policy / in a resource-based policy / in an identity-based policy". Each one points at a different policy owner. If several policy types deny, AWS names only one, so check the others too. S3 can return a bare Access Denied across accounts, and EC2 adds an encoded message you decode with aws sts decode-authorization-message.
+7. Debugging: run aws sts get-caller-identity to confirm which role you actually have, replay the request in the IAM policy simulator (aws iam simulate-principal-policy, which reports allowed, explicitDeny or implicitDeny), and find the denied call in CloudTrail (S3 object calls only appear if data events are logged).
+
+Use real examples (policy JSON, AWS error messages, CLI output) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
+</body>
+</html>
