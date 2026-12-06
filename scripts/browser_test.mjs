@@ -127,7 +127,9 @@ for (const t of topics) {
 for (const t of topics) {
   const before = problems.length;
   await goto(BASE + t);
-  const row = await evaluate(`(() => {
+  // Measure after web fonts load: a slower fallback font can wrap long titles.
+  const row = await evaluate(`(async () => {
+    await document.fonts.ready;
     const h = document.querySelector('header h1'), b = document.querySelector('.lp-open'), d = document.querySelector('.lp-dash');
     if (!h || !b || !d) return null;
     const hr = h.getBoundingClientRect(), br = b.getBoundingClientRect();
@@ -139,11 +141,14 @@ for (const t of topics) {
   await openDialog();
   const st = await evaluate(`(() => { const d = document.querySelector('.lp-dialog'); if (!d) return null;
     const t = d.querySelector('.lp-text').value, h1 = document.querySelector('header h1').textContent.toLowerCase();
-    // The prompt's own topic clause ("I am learning <topic>,") must name every title word.
-    // Only that clause counts: the series line lists every page, so it would match anything.
-    const intro = ((t.match(/I am learning ([^,:]*?)(?:,|:|\\. Act)/i) || [])[1] || '').toLowerCase();
+    // The prompt's first sentence ("I am learning <topic> ...") must name every title word, and
+    // the title's first word must come within the first 8 words. Only that sentence counts: the
+    // series line lists every page, so it would match anything.
+    const intro = ((t.match(/I am learning (.*?)\. Act/i) || [])[1] || '').toLowerCase();
+    const lead = intro.split(/[^a-z0-9]+/).filter(Boolean).slice(0, 8).join(' ');
     const stop = ['and', 'the', 'for', 'with', 'end']; const words = h1.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.includes(w));
-    return { open: d.open, modal: d.matches(':modal'), len: t.length, intro, mentionsTopic: words.length > 0 && words.every(w => intro.includes(w.slice(0, 5))),
+    return { open: d.open, modal: d.matches(':modal'), len: t.length, intro: intro.slice(0, 80),
+      mentionsTopic: words.length > 0 && words.every(w => intro.includes(w.slice(0, 5))) && lead.includes(words[0].slice(0, 5)),
       teaching: t.includes('How to teach me') && t.includes('5-question quiz'), entities: /&(lt|gt|amp);/.test(t) }; })()`);
   check(`${t}: click opens modal with this page's prompt`, !!st && st.open && st.modal && st.len > 500 && st.mentionsTopic && st.teaching && !st.entities, JSON.stringify(st));
 

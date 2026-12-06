@@ -5,6 +5,7 @@ A static site of learning explainers, served by GitHub Pages from `main` at the 
 ## Commands
 - Lint: `python3 -I scripts/check_site.py .` (links + explainer conventions). This must exit 0 before you commit.
 - Test: `node scripts/browser_test.mjs` (headless Chrome/Edge). This must pass before you merge. Add `BASE=<live url>` to test the deployed site.
+- Lab tests: `node scripts/iac_lab_test.mjs` drives the Terraform labs' scenarios (shared harness `scripts/lab_cdp.mjs`). Run it when you change an `iac/` page.
 - Preview: `python3 -m http.server -d . 8000`
 
 ## Conventions

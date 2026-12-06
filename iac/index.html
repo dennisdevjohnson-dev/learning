@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infrastructure as Code · Learning</title>
+<meta name="description" content="Infrastructure as Code with Terraform: the plan/apply workflow, state, variables, outputs and modules.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<main>
+  <header>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Home</a> / Infrastructure as Code</nav>
+    <h1>Infrastructure as Code</h1>
+    <p class="lede">Build AWS from code instead of console clicks, using Terraform. Read these in order: each one builds on the one before it.</p>
+  </header>
+
+  <ol class="cards">
+    <li>
+      <a class="card" href="terraform-basics.html">
+        <span class="num">1</span>
+        <h2>Terraform Basics</h2>
+        <p>Describe resources in HCL, then init, plan and apply. Learn to read a plan: what gets created, changed in place, or destroyed and replaced.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="terraform-state.html">
+        <span class="num">2</span>
+        <h2>Terraform State</h2>
+        <p>How Terraform remembers what it built. Drift, remote state in S3 with locking, secrets in state, and importing what already exists.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="terraform-modules.html">
+        <span class="num">3</span>
+        <h2>Variables, Outputs and Modules</h2>
+        <p>Make the code reusable: inputs, locals and outputs, packaged as a module and used for dev and prod with different values.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+  </ol>
+
+  <footer><a href="../">← All sections</a></footer>
+</main>
+</body>
+</html>

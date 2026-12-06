@@ -8,6 +8,7 @@ Interactive explainers on what I'm learning, grouped by topic.
 
 - [Authentication](authentication/): Basic, Digest, Sessions and Cookies, Bearer tokens and JWT, OAuth 2.0 and OpenID Connect, SAML 2.0
 - [Entra ID → AWS](entra-aws/): AWS STS and IAM roles, SigV4, IAM policy evaluation, Entra ID to AWS end to end
+- [Infrastructure as Code](iac/): Terraform basics, state, and variables, outputs and modules
 
 The home page also has a **learning path** that orders all ten pages from "a password on every request" to "how an Entra ID sign-in becomes an allowed AWS API call".
 
@@ -44,5 +45,6 @@ Plain static HTML with no build step. GitHub Pages serves `main` from the repo r
 python3 -I scripts/check_site.py .    # links resolve; every explainer has back link + Learn prompt
 node scripts/browser_test.mjs         # headless Chrome/Edge: navigation, controls, Learn prompt
 BASE=https://dennisdevjohnson-dev.github.io/learning/ node scripts/browser_test.mjs   # same, against the live site
+node scripts/iac_lab_test.mjs         # Terraform labs: plan/apply, locking, drift, modules scenarios
 python3 -m http.server -d . 8000      # preview at http://localhost:8000/
 ```

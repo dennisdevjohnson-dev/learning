@@ -76,3 +76,25 @@ plan.md                     this plan (committed, per the working agreement)
   - The AADSTS50105, SAML federation and AccessDenied wordings were checked against Microsoft and AWS docs.
 - `check_site.py` now skips dot-directories (local agent worktrees under `.claude/`). `browser_test.mjs` launches the browser with extensions disabled (policy-installed extensions hung headless runs), and its prompt-topic check handles short titles like "SAML 2.0".
 - **Verification:** `check_site.py` reports 0 broken links and 0 explainer problems across 13 pages. `browser_test.mjs` passes 158/158 across 10 explainers. Each page also has its own lab test (31–42 checks). Screenshots were checked at 1000px light/dark and 375px.
+
+---
+
+# Addendum: Infrastructure as Code section (2026-12-06)
+
+**Request:** a second top-level section, Infrastructure as Code, with a Terraform primer for coworkers who work in AWS.
+
+- `iac/index.html` is the section page, built the same way as `authentication/index.html`. It has a breadcrumb, an intro and three numbered topic cards. The home page gets a second card, "Infrastructure as Code" with "3 topics →", placed after Authentication. The README lists the section.
+- Each explainer follows the Authentication pages: the same head, tokens and both dark-mode blocks, a `← Infrastructure as Code` back link, a Back / Next step walkthrough, a hands-on lab with a failure demo, "Try this", "Three things to remember", the `.next` strip (Terraform basics → State → Variables, outputs and modules) and a Learn prompt that lists exactly what the page teaches. Everything runs client-side with no network calls.
+  - `terraform-basics.html` covers why IaC beats console clicks, the HCL blocks (terraform/required_providers, provider, resource, data, references), and init → plan → apply → plan again → destroy. It explains how to read a plan (`+`, `~`, `-/+`, `-`, the summary line and `(known after apply)`). In the lab you edit a config (bucket name, tag, versioning block, instance_type, AMI) and a simulated `terraform plan` updates as you type, using Terraform 1.x layout. Apply and destroy act on a simulated account in dependency order. The failure demo is BucketNotEmpty during a bucket replacement, which leaves a partial apply.
+  - `terraform-state.html` covers what is in the state file and addresses, and how plan uses state (refresh and compare). It explains the S3 backend with `use_lockfile` (1.10 experimental, GA in 1.11, when `dynamodb_table` was deprecated), secrets in state, and import blocks or `terraform import`. Lab 1 has two engineers applying at once. Without locking, the last write wins: a role is orphaned, the next plan wants to recreate it and destroy a teammate's role, and an import fixes it. With locking, the second run gets "Error acquiring the state lock". Lab 2 covers console drift ("Objects have changed outside of Terraform"), a deleted bucket, and deleting the state file, which can be fixed by restoring the previous version or importing.
+  - `terraform-modules.html` covers variables (types, defaults, validation, tfvars and their precedence), locals, outputs, module sources and version pinning, and three ways to handle environments: module blocks, one root per environment, and workspaces with their caveats. In the lab, one module serves dev and prod with different inputs, in either layout. It shows the resource addresses, the plan counts and `terraform output`. Validation errors stop one plan or both depending on the layout, and the lab warns when two environments would create the same bucket name.
+- **Verification:** `python3 -I scripts/check_site.py .` and `node scripts/browser_test.mjs` pass, and the browser test now discovers the new section on its own. A separate CDP script, kept out of the repo, drives every lab scenario and checks the simulated output: `-/+` and "# forces replacement" for the AMI and bucket name, BucketNotEmpty, the lock error, last-write-wins, drift and lost state, and module validation and counts. All 62 checks pass. Screenshots at 1000px light and dark and at 375px were reviewed. They led to these fixes: a duplicate element id that left the lab lists empty, the plan output moved to full width, and the module code no longer cut off.
+
+**Review fixes (code review on PR #3):**
+- In the drift lab, an apply with an empty plan now saves the refreshed state, so accepting a console change by putting it in code clears the drift. An empty plan is no longer styled as an error.
+- The no-locking import transcript no longer prints lock messages.
+- A failed destroy says "Destroy stopped".
+- `init` shows `~> 6.0` resolving to the newest 6.x instead of 6.0.0.
+- The registry module example pins `terraform-aws-modules/s3-bucket/aws` `~> 5.0`, the major built for AWS provider v6.
+- Unused renderer code was removed from the modules page, and the plan is computed once per render.
+- The lab test is now in the repo as `scripts/iac_lab_test.mjs`, with a portable harness in `scripts/lab_cdp.mjs`. It has 68 checks: the original 62, plus 6 regressions that fail on the pre-fix pages.
