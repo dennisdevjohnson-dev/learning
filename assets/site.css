@@ -61,9 +61,13 @@ footer { color: var(--muted); font-size: .85rem; border-top: 1px solid var(--lin
 footer a { color: var(--accent); }
 .lede a { color: var(--accent); }
 
-/* learning path: one ordered list across sections */
-.path { display: flex; flex-direction: column; gap: 10px; }
-.path ol { margin: 4px 0 0; padding: 0; list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; }
+/* reading order: one numbered list per section, in columns under the section cards */
+.reading { display: flex; flex-direction: column; gap: 10px; }
+.paths { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 4px; }
+.path { display: flex; flex-direction: column; gap: 8px; }
+.path h3 { font: 600 1.05rem var(--display); margin: 0; }
+.path .note { color: var(--muted); font: 500 .8rem var(--mono); margin: -4px 0 0; }
+.path ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 8px; }
 .path li { counter-increment: step; display: flex; align-items: center; gap: 10px; }
 .path li::before {
   content: counter(step); flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;

@@ -98,3 +98,9 @@ plan.md                     this plan (committed, per the working agreement)
 - The registry module example pins `terraform-aws-modules/s3-bucket/aws` `~> 5.0`, the major built for AWS provider v6.
 - Unused renderer code was removed from the modules page, and the plan is computed once per render.
 - The lab test is now in the repo as `scripts/iac_lab_test.mjs`, with a portable harness in `scripts/lab_cdp.mjs`. It has 68 checks: the original 62, plus 6 regressions that fail on the pre-fix pages.
+
+---
+
+# Addendum: per-section reading order on the home page (2026-12-08)
+
+The single 10-step learning path under the cards looked like it belonged to one section and left Infrastructure as Code out. It's replaced by a "Reading order" block: one numbered list per section, laid out in the same grid as the section cards, so each list sits under its card on desktop and stacks on phones. The Entra ID → AWS list is marked "After Authentication", and the intro says to read Authentication, then Entra ID → AWS, to understand the sign-in.
