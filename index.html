@@ -44,21 +44,40 @@
     </li>
   </ul>
 
-  <section class="path" aria-labelledby="h-path">
-    <h2 id="h-path">Learning path: from a password to an AWS API call</h2>
-    <p class="lede">New here and need to understand how we sign in to AWS? Go in this order. Each step fixes a problem the one before it leaves open.</p>
-    <ol>
-      <li><a href="authentication/basic-auth.html">Basic Authentication</a></li>
-      <li><a href="authentication/digest-auth.html">Digest Authentication</a></li>
-      <li><a href="authentication/sessions.html">Sessions and Cookies</a></li>
-      <li><a href="authentication/jwt.html">Bearer Tokens and JWT</a></li>
-      <li><a href="authentication/oauth-oidc.html">OAuth 2.0 and OpenID Connect</a></li>
-      <li><a href="authentication/saml.html">SAML 2.0</a></li>
-      <li><a href="entra-aws/sts-roles.html">AWS STS and IAM Roles</a></li>
-      <li><a href="entra-aws/sigv4.html">Signature Version 4 (SigV4)</a></li>
-      <li><a href="entra-aws/iam-policy.html">IAM Policy Evaluation</a></li>
-      <li><a href="entra-aws/entra-to-aws.html">Entra ID to AWS, End to End</a></li>
-    </ol>
+  <section class="reading" aria-labelledby="h-paths">
+    <h2 id="h-paths">Reading order</h2>
+    <p class="lede">Each section in order. To understand how we sign in to AWS, do Authentication first, then Entra ID → AWS.</p>
+    <div class="paths">
+    <div class="path">
+      <h3 id="p-auth">Authentication</h3>
+      <ol>
+        <li><a href="authentication/basic-auth.html">Basic Authentication</a></li>
+        <li><a href="authentication/digest-auth.html">Digest Authentication</a></li>
+        <li><a href="authentication/sessions.html">Sessions and Cookies</a></li>
+        <li><a href="authentication/jwt.html">Bearer Tokens and JWT</a></li>
+        <li><a href="authentication/oauth-oidc.html">OAuth 2.0 and OpenID Connect</a></li>
+        <li><a href="authentication/saml.html">SAML 2.0</a></li>
+      </ol>
+    </div>
+    <div class="path">
+      <h3 id="p-entra">Entra ID → AWS</h3>
+      <p class="note">After Authentication.</p>
+      <ol>
+        <li><a href="entra-aws/sts-roles.html">AWS STS and IAM Roles</a></li>
+        <li><a href="entra-aws/sigv4.html">Signature Version 4 (SigV4)</a></li>
+        <li><a href="entra-aws/iam-policy.html">IAM Policy Evaluation</a></li>
+        <li><a href="entra-aws/entra-to-aws.html">Entra ID to AWS, End to End</a></li>
+      </ol>
+    </div>
+    <div class="path">
+      <h3 id="p-iac">Infrastructure as Code</h3>
+      <ol>
+        <li><a href="iac/terraform-basics.html">Terraform Basics</a></li>
+        <li><a href="iac/terraform-state.html">Terraform State</a></li>
+        <li><a href="iac/terraform-modules.html">Variables, Outputs and Modules</a></li>
+      </ol>
+    </div>
+    </div>
   </section>
 
   <footer>Source on <a href="https://github.com/dennisdevjohnson-dev/learning">GitHub</a>.</footer>

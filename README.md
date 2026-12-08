@@ -10,7 +10,7 @@ Interactive explainers on what I'm learning, grouped by topic.
 - [Entra ID → AWS](entra-aws/): AWS STS and IAM roles, SigV4, IAM policy evaluation, Entra ID to AWS end to end
 - [Infrastructure as Code](iac/): Terraform basics, state, and variables, outputs and modules
 
-The home page also has a **learning path** that orders all ten pages from "a password on every request" to "how an Entra ID sign-in becomes an allowed AWS API call".
+Under the cards, the home page has a **reading order** for each section: a numbered list of its topics. To understand how an Entra ID sign-in becomes an allowed AWS API call, read Authentication first, then Entra ID → AWS.
 
 ## Layout
 
@@ -33,11 +33,11 @@ Plain static HTML with no build step. GitHub Pages serves `main` from the repo r
    - In `<head>`: `<link rel="stylesheet" href="../assets/learn-prompt.css">`
    - Before `</body>`: a `<script type="text/plain" id="learn-prompt">` block holding the page's prompt (what it covers, point by point), then `<script src="../assets/learn-prompt.js"></script>`. Copy the pattern from any `authentication/*.html`.
    - The script adds the "– Learn prompt" link beside the `<h1>` and appends the shared "How to teach me" instructions, so don't repeat them.
-3. Add a card for it to `<section>/index.html`, and update the topic count on the home page card.
+3. Add a card for it to `<section>/index.html`, update the topic count on the home page card, and add it to that section's reading-order list on the home page.
 
 **A new section**
 1. Copy `authentication/index.html` to `<new-section>/index.html` and replace its cards.
-2. Add a card for the section to the root `index.html`.
+2. Add a card for the section to the root `index.html`, and a reading-order list for it under the cards (same order as the cards).
 
 ## Checks
 
