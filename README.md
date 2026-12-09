@@ -8,7 +8,9 @@ Interactive explainers on what I'm learning, grouped by topic.
 
 - [Authentication](authentication/): Basic, Digest, Sessions and Cookies, Bearer tokens and JWT, OAuth 2.0 and OpenID Connect, SAML 2.0
 - [Entra ID → AWS](entra-aws/): AWS STS and IAM roles, SigV4, IAM policy evaluation, Entra ID to AWS end to end
-- [Infrastructure as Code](iac/): Terraform basics, state, and variables, outputs and modules
+- [Infrastructure as Code](iac/): Terraform basics, state, and variables, outputs and modules, with EC2 and ECS examples, plus a hands-on lab
+
+`lab/aws-terraform/` holds the lab's code: Terraform for a bootstrap and the main stack, and the GitHub Actions workflows that deploy it. Learners copy that folder into a repo of their own. `.github/workflows/lab-validate.yml` checks its formatting and validity on every change.
 
 Under the cards, the home page has a **reading order** for each section: a numbered list of its topics. To understand how an Entra ID sign-in becomes an allowed AWS API call, read Authentication first, then Entra ID → AWS.
 

@@ -311,7 +311,7 @@ module "shared" {
       <div class="panel"><h3>Separate state per environment</h3><p>Same module, different tfvars, different state. Prefer that to workspaces when prod needs its own access.</p></div>
     </div>
     <div class="next" aria-label="Where this page sits in the series">
-      <span>Terraform basics</span><i>→</i><span>State</span><i>→</i><span class="here">Variables, outputs and modules</span>
+      <span>Terraform basics</span><i>→</i><span>State</span><i>→</i><span class="here">Variables, outputs and modules</span><i>→</i><span>Lab: GitHub to AWS</span>
     </div>
   </section>
 </main>
@@ -615,7 +615,7 @@ module "shared" {
 })();
 </script>
 <script type="text/plain" id="learn-prompt">
-I am learning Terraform variables, outputs and modules. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules.
+I am learning Terraform variables, outputs and modules. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules -> Lab: GitHub to AWS.
 
 Cover exactly these points:
 1. Input variables: a variable block with a type (string, number, bool, list, map, object), an optional default that makes it optional, a description, and validation blocks (condition and error_message, for example contains(["dev", "staging", "prod"], var.environment) or can(regex(...))) that fail the plan with "Error: Invalid value for variable" before anything reaches AWS.

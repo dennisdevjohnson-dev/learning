@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab: GitHub to AWS with Terraform</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one architecture picture that lights up stage by stage, next to the
+   exact commands for that stage and a checklist you tick as you go. */
+:root {
+  --paper: #f3f5f8; --panel: #ffffff; --ink: #17233a; --muted: #5d6b82; --line: #cfd6e2;
+  --cred: #b45f06; --cred-bg: #fdf0dc;
+  --sid: #1d5fbf; --sid-bg: #e3edfc;
+  --hash: #5b3fb0; --hash-bg: #ece7fb;
+  --danger: #b3261e; --danger-bg: #fbe9e7;
+  --safe: #0f766e; --safe-bg: #dff3f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+    --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47; --hash: #b9a4ff; --hash-bg: #2a2147;
+    --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0f1624; --panel: #18212f; --ink: #e6ebf3; --muted: #95a3b8; --line: #2c394d;
+  --cred: #f0b35a; --cred-bg: #3a2c12; --sid: #8ab8ff; --sid-bg: #172a47; --hash: #b9a4ff; --hash-bg: #2a2147;
+  --danger: #ff8a80; --danger-bg: #3b1c1a; --safe: #5fd0c2; --safe-bg: #12322f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+code, pre, .mono { font-family: var(--mono); }
+p code, li code, td code { font-size: .86em; background: var(--paper); border: 1px solid var(--line); padding: 0 .25em; border-radius: 3px; overflow-wrap: anywhere; }
+section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.note { font-size: .88rem; color: var(--muted); }
+
+
+.diagram { overflow-x: auto; padding: 10px; }
+svg { display: block; width: 100%; min-width: 620px; height: auto; }
+.node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; transition: fill .2s, stroke .2s; }
+.node.on { fill: var(--sid-bg); stroke: var(--sid); }
+.zone { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.zone-t { font: 500 11px var(--mono); fill: var(--muted); }
+.node-title { font: 600 14px var(--display); fill: var(--ink); }
+.node-sub { font: 400 10.5px var(--mono); fill: var(--muted); }
+.wire { stroke: var(--line); stroke-width: 2; fill: none; transition: stroke .2s; }
+.wire.on { stroke: var(--sid); stroke-width: 3; }
+.lbl { font: 500 10.5px var(--mono); fill: var(--muted); }
+.lbl.on { fill: var(--sid); }
+.steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps button { font: 500 .85rem var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.steps button[aria-current="step"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.steps button .tick { color: var(--safe); font-weight: 600; }
+.steps button[aria-current="step"] .tick { color: var(--paper); }
+pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--paper); border: 1px solid var(--line);
+  font-size: .78rem; line-height: 1.45; overflow-x: auto; white-space: pre; }
+.codebox { position: relative; }
+.codebox .copy { position: absolute; top: 6px; right: 6px; font: 500 .72rem var(--mono); padding: 3px 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
+.codebox .copy:hover { color: var(--ink); }
+.dim { color: var(--muted); }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--cred); outline-offset: 2px; }
+.stage { display: flex; flex-direction: column; gap: 12px; }
+.stage h3 { font-size: 1.1rem; }
+.stage ol, .stage ul { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 6px; font-size: .94rem; }
+.check { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+.check label { display: flex; gap: 8px; align-items: flex-start; font-size: .92rem; cursor: pointer; }
+.check input { margin-top: .3em; accent-color: var(--safe); }
+.ties { font-size: .85rem; color: var(--muted); }
+.ties a { color: var(--sid); }
+.nav { display: flex; justify-content: space-between; gap: 8px; }
+.nav button { font: 600 .9rem var(--body); padding: 9px 16px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+.nav button.ghost { background: transparent; color: var(--ink); }
+.nav button:disabled { opacity: .35; cursor: default; }
+table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 .78rem var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tablewrap { overflow-x: auto; }
+.pill { font: 600 .72rem var(--mono); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.pill.free { color: var(--safe); background: var(--safe-bg); }
+.pill.cents { color: var(--cred); background: var(--cred-bg); }
+.warn { border-left: 4px solid var(--cred); }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.facts .panel { display: flex; flex-direction: column; gap: 6px; }
+.facts p { font-size: .92rem; color: var(--muted); }
+.next { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font: 500 .85rem var(--mono); }
+.next span { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.next span.here { border-color: var(--sid); background: var(--sid-bg); }
+.next i { font-style: normal; color: var(--muted); }
+.progress { font: 600 .82rem var(--mono); color: var(--muted); }
+@media (max-width: 720px) {
+  h1 { font-size: 1.7rem; }
+  .facts { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  table, tbody, tr, td { display: block; width: 100%; }
+  tr:first-child { display: none; }
+  tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  td { border: 0; padding: 2px 0; }
+  td:first-child { font-weight: 600; }
+}
+@media (prefers-reduced-motion: reduce) { .node, .wire { transition: none; } }
+</style>
+<link rel="stylesheet" href="../assets/learn-prompt.css">
+</head>
+<body>
+<main>
+  <header>
+    <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Infrastructure as Code</a>
+    <h1>Lab: GitHub to AWS with Terraform</h1>
+    <p class="lede">Do it for real, in your own free AWS account. GitHub Actions plans every pull request and applies every merge, signing in to AWS with OIDC instead of access keys. You build a website on EC2 with a PostgreSQL database, then ECS, then Entra ID sign-in. At the end you tear it all down and rebuild it with one click.</p>
+  </header>
+
+  <section aria-labelledby="h-arch">
+    <h2 id="h-arch">What you will build</h2>
+    <div class="panel diagram">
+      <svg viewBox="0 0 760 400" role="img" aria-labelledby="arch-t">
+        <title id="arch-t">GitHub Actions signs in to AWS with OIDC, runs Terraform with state in S3, and builds a VPC with an EC2 website, an RDS database and an ECS container host. Entra ID signs people in to the AWS console with SAML.</title>
+        <!-- GitHub -->
+        <rect class="node" id="n-gh" x="16" y="24" width="180" height="70" rx="10"/>
+        <text class="node-title" x="106" y="52" text-anchor="middle">GitHub repo</text>
+        <text class="node-sub" x="106" y="70" text-anchor="middle">PR: plan · merge: apply</text>
+        <rect class="node" id="n-entra" x="16" y="300" width="180" height="70" rx="10"/>
+        <text class="node-title" x="106" y="328" text-anchor="middle">Entra ID (free)</text>
+        <text class="node-sub" x="106" y="346" text-anchor="middle">SAML sign-in to AWS</text>
+        <!-- AWS account -->
+        <rect class="zone" x="236" y="10" width="512" height="380" rx="12"/>
+        <text class="zone-t" x="248" y="28">AWS account 111122223333 · us-east-1</text>
+        <rect class="node" id="n-sts" x="252" y="40" width="140" height="58" rx="10"/>
+        <text class="node-title" x="322" y="64" text-anchor="middle">IAM + STS</text>
+        <text class="node-sub" x="322" y="82" text-anchor="middle">OIDC → deploy role</text>
+        <rect class="node" id="n-s3" x="412" y="40" width="150" height="58" rx="10"/>
+        <text class="node-title" x="487" y="64" text-anchor="middle">S3 state</text>
+        <text class="node-sub" x="487" y="82" text-anchor="middle">+ .tflock lock file</text>
+        <rect class="node" id="n-budget" x="582" y="40" width="150" height="58" rx="10"/>
+        <text class="node-title" x="657" y="64" text-anchor="middle">Budget alert</text>
+        <text class="node-sub" x="657" y="82" text-anchor="middle">email over $5</text>
+        <!-- VPC -->
+        <rect class="zone" id="n-vpc" x="252" y="118" width="480" height="260" rx="10"/>
+        <text class="zone-t" x="264" y="136">VPC 10.20.0.0/16 · no NAT gateway</text>
+        <text class="zone-t" x="264" y="160">public subnets</text>
+        <rect class="node" id="n-web" x="264" y="168" width="200" height="66" rx="10"/>
+        <text class="node-title" x="364" y="194" text-anchor="middle">EC2 website</text>
+        <text class="node-sub" x="364" y="212" text-anchor="middle">t3.micro · :80</text>
+        <rect class="node" id="n-ecs" x="516" y="168" width="200" height="66" rx="10"/>
+        <text class="node-title" x="616" y="194" text-anchor="middle">ECS on EC2</text>
+        <text class="node-sub" x="616" y="212" text-anchor="middle">cluster · nginx task :8080</text>
+        <text class="zone-t" x="264" y="364">private subnets (no internet route)</text>
+        <rect class="node" id="n-db" x="264" y="278" width="200" height="66" rx="10"/>
+        <text class="node-title" x="364" y="304" text-anchor="middle">RDS PostgreSQL</text>
+        <text class="node-sub" x="364" y="322" text-anchor="middle">db.t4g.micro · :5432</text>
+        <rect class="node" id="n-ssm" x="516" y="278" width="200" height="66" rx="10"/>
+        <text class="node-title" x="616" y="304" text-anchor="middle">SSM Parameter</text>
+        <text class="node-sub" x="616" y="322" text-anchor="middle">DB password (SecureString)</text>
+        <!-- wires -->
+        <path class="wire" id="w-oidc" d="M196 59 H252"/>
+        <text class="lbl" id="l-oidc" x="200" y="52">OIDC</text>
+        <path class="wire" id="w-state" d="M392 69 H412"/>
+        <path class="wire" id="w-build" d="M322 98 V118"/>
+        <path class="wire" id="w-db" d="M364 234 V278"/>
+        <text class="lbl" id="l-db" x="372" y="260">5432</text>
+        <path class="wire" id="w-ssm" d="M464 200 H490 V311 H516"/>
+        <path class="wire" id="w-saml" d="M196 335 H226 V82 H252"/>
+        <text class="lbl" id="l-saml" x="200" y="292">SAML</text>
+      </svg>
+    </div>
+    <p class="note">Everything inside the AWS box is created by Terraform. The parts that light up belong to the stage you pick below.</p>
+  </section>
+
+  <section aria-labelledby="h-cost">
+    <h2 id="h-cost">What it costs</h2>
+    <div class="panel tablewrap">
+      <table>
+        <tr><th>Piece</th><th>Free?</th><th>Why</th></tr>
+        <tr><td>AWS account</td><td><span class="pill free">free</span></td><td>New accounts choose the <strong>Free plan</strong>: $100 in credits, up to $200 for trying a few services, for 6 months. Accounts from before 15 July 2025 have the older 12-month free tier.</td></tr>
+        <tr><td>EC2 t3.micro, RDS db.t4g.micro, 20 GB gp2</td><td><span class="pill free">free tier</span></td><td>Sized for the free tier. Two servers at once (stage 4) use more than one server's free hours, and the ECS host's 30 GB disk plus the website's 8 GB is over the 30 GB of free EBS: a few cents a day, or credits.</td></tr>
+        <tr><td>Public IPv4 addresses</td><td><span class="pill cents">cents</span></td><td>$0.005 an hour each. Free-tier accounts get 750 hours a month for EC2. No Elastic IPs, so nothing is left behind after destroy.</td></tr>
+        <tr><td>NAT gateway, load balancer</td><td>not used</td><td>Both bill by the hour even when idle. The servers sit in public subnets behind security groups; the database has no internet route at all.</td></tr>
+        <tr><td>S3 state, SSM parameter, CloudShell, budget</td><td><span class="pill free">free</span></td><td>A few KB of state; standard parameters are free; CloudShell has no charge; the first two budgets are free.</td></tr>
+        <tr><td>GitHub Actions</td><td><span class="pill free">free</span></td><td>Unlimited minutes on a public repo, 2,000 a month on a private one. A deploy takes about 3 to 12 minutes.</td></tr>
+        <tr><td>Entra ID</td><td><span class="pill free">free</span></td><td>Entra ID Free includes SAML single sign-on to gallery apps like AWS. You get a tenant with a free Azure account (a card is needed to verify you). Assigning a <em>group</em> to an app needs P1, so on Free you assign the user directly.</td></tr>
+      </table>
+    </div>
+    <p class="note">Rule of the lab: when you stop for the day, run <strong>destroy</strong>. Rebuilding takes one click and about ten minutes.</p>
+  </section>
+
+  <section aria-labelledby="h-stages">
+    <h2 id="h-stages">The lab, stage by stage <span class="progress" id="progress"></span></h2>
+    <div class="steps" id="steps" role="group" aria-label="Stages"></div>
+    <div class="panel stage" id="stage" aria-live="polite"></div>
+    <div class="nav">
+      <button type="button" class="ghost" id="prev">Back</button>
+      <button type="button" id="next">Next stage</button>
+    </div>
+    <p class="note">Your ticks are saved in this browser only.</p>
+  </section>
+
+  <section aria-labelledby="h-trouble">
+    <h2 id="h-trouble">When something goes wrong</h2>
+    <div class="panel tablewrap">
+      <table>
+        <tr><th>You see</th><th>It means</th><th>Do this</th></tr>
+        <tr><td><code>Not authorized to perform sts:AssumeRoleWithWebIdentity</code></td><td>The role's trust policy doesn't match this run. Its <code>sub</code> claim must be <code>repo:OWNER/REPO:ref:refs/heads/main</code> or <code>repo:OWNER/REPO:pull_request</code>.</td><td>Check <code>github_repo</code> in the bootstrap tfvars (case matters), apply the bootstrap again, and run from <code>main</code> or a PR.</td></tr>
+        <tr><td><code>EntityAlreadyExists</code> for the OIDC provider</td><td>Your account already trusts GitHub. There can be only one provider per URL.</td><td><code>terraform import aws_iam_openid_connect_provider.github arn:aws:iam::ACCOUNT:oidc-provider/token.actions.githubusercontent.com</code>, then apply.</td></tr>
+        <tr><td><code>Error acquiring the state lock</code></td><td>Another run holds the S3 lock file, or a cancelled run left it behind.</td><td>Wait for the other run. If none is running: <code>terraform force-unlock LOCK_ID</code> from CloudShell in <code>infra/</code> (init with the same backend settings first).</td></tr>
+        <tr><td>Website says "The database isn't reachable yet"</td><td>RDS takes 5 to 10 minutes on the first apply. The server starts before the database is ready.</td><td>Refresh in a few minutes. Still failing? <code>aws ssm start-session --target INSTANCE_ID</code>, then <code>sudo journalctl -u lab-web</code>.</td></tr>
+        <tr><td>Website doesn't load at all</td><td>The server is still installing (first boot takes 1 to 3 minutes).</td><td>Wait, then check <code>/var/log/cloud-init-output.log</code> over Session Manager.</td></tr>
+        <tr><td>ECS URL doesn't load</td><td>The container instance hasn't joined the cluster yet, or the task is still starting.</td><td>ECS console: cluster <code>lab-cluster</code> &gt; Infrastructure should list 1 container instance; Tasks should show 1 running.</td></tr>
+        <tr><td><code>InvalidParameterCombination</code> on the instance type or DB class</td><td>That type isn't offered (or isn't free) in your Region or Availability Zone.</td><td>Use us-east-1, or set <code>instance_type = "t2.micro"</code> in <code>terraform.tfvars</code>.</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-facts">
+    <h2 id="h-facts">Three things to remember</h2>
+    <div class="facts">
+      <div class="panel"><h3>No keys anywhere</h3><p>GitHub proves who it is with a signed OIDC token, and STS hands back credentials that expire in an hour. Nothing to leak, nothing to rotate.</p></div>
+      <div class="panel"><h3>The pipeline is the only way in</h3><p>Every change is a pull request with a plan to read. Merging applies it. The console is for looking, and drift shows up in the next plan.</p></div>
+      <div class="panel"><h3>Disposable on purpose</h3><p>If you can't destroy it and rebuild it from code, you don't really have it in code. Do it every time you stop.</p></div>
+    </div>
+    <div class="next" aria-label="Where this page sits in the series">
+      <span>Terraform basics</span><i>→</i><span>State</span><i>→</i><span>Variables, outputs and modules</span><i>→</i><span class="here">Lab: GitHub to AWS</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  var REPO = 'https://github.com/dennisdevjohnson-dev/learning/tree/main/lab/aws-terraform';
+
+  // A stage: title, what lights up in the diagram, a body (HTML with code blocks), checks and links.
+  function code(text) { return '<div class="codebox"><button type="button" class="copy">Copy</button><pre>' + esc(text) + '</pre></div>'; }
+  var STAGES = [
+    { name: '0. Accounts', on: [],
+      body: '<h3>Stage 0: the free accounts</h3><ol>' +
+        '<li><strong>AWS:</strong> sign up at aws.amazon.com and pick the <strong>Free plan</strong>. Turn on MFA for the root user, then stop using root: create yourself an admin in IAM Identity Center or an IAM user for the console.</li>' +
+        '<li><strong>GitHub:</strong> a free account. A public repo gets unlimited Actions minutes, and nothing secret goes in it.</li>' +
+        '<li><strong>Entra ID (for stage 5, optional):</strong> a free Azure account gives you a tenant with Entra ID Free. Use a personal tenant, never your employer\'s.</li></ol>',
+      checks: ['AWS account with MFA on the root user', 'GitHub account', 'Entra tenant (or skip stage 5)'],
+      ties: [] },
+    { name: '1. Your repo', on: ['n-gh'],
+      body: '<h3>Stage 1: copy the lab into your own repo</h3><p>The lab code lives in this site\'s repo under <a href="' + REPO + '">lab/aws-terraform</a>. Copy it, hidden <code>.github</code> folder included, into a new repo of your own. On your computer:</p>' +
+        code('git clone --depth 1 https://github.com/dennisdevjohnson-dev/learning\nmkdir my-aws-lab\ncp -R learning/lab/aws-terraform/. my-aws-lab/\ncd my-aws-lab\ngit init -b main && git add -A && git commit -m "AWS Terraform lab"\n\n# with the GitHub CLI (or create the repo on github.com and push)\ngh repo create my-aws-lab --public --source=. --push') +
+        '<p>Read <code>infra/main.tf</code> first: it is short. It only wires modules together, and <code>infra/terraform.tfvars</code> switches each stage on.</p>',
+      checks: ['my-aws-lab exists on GitHub with bootstrap/, infra/ and .github/workflows/', 'I read infra/main.tf and know which module builds what'],
+      ties: [['terraform-modules.html', 'Variables, outputs and modules']] },
+    { name: '2. Bootstrap', on: ['n-sts', 'n-s3', 'n-budget'],
+      body: '<h3>Stage 2: bootstrap from AWS CloudShell</h3><p>The pipeline needs three things before it can run: a bucket for its state, a role it can assume, and a way to prove it is your repo. You create those once, by hand, from <strong>CloudShell</strong> (the terminal icon at the top of the AWS console). Your home folder there persists, and so does this local state file.</p>' +
+        code('# Terraform into ~/bin, which persists in CloudShell\nmkdir -p ~/bin && cd ~/bin\ncurl -sLO https://releases.hashicorp.com/terraform/1.12.2/terraform_1.12.2_linux_amd64.zip\nunzip -o terraform_1.12.2_linux_amd64.zip terraform && rm terraform_1.12.2_linux_amd64.zip\nexport PATH="$HOME/bin:$PATH" && terraform version\n\n# the bootstrap code\ncd ~ && git clone --depth 1 https://github.com/dennisdevjohnson-dev/learning\ncd learning/lab/aws-terraform/bootstrap\ncp terraform.tfvars.example terraform.tfvars\nnano terraform.tfvars      # github_repo = "YOU/my-aws-lab", alert_email = "you@..."\n\nterraform init\nterraform plan             # read it: Plan: 10 to add\nterraform apply') +
+        '<p>What you just made: an encrypted, versioned, private <strong>S3 bucket</strong> for state; an <strong>OIDC provider</strong> for <code>token.actions.githubusercontent.com</code>; the role <code>lab-github-deploy</code> that trusts only your repo\'s <code>main</code> branch and pull requests; and a <strong>$5 budget</strong> that emails you. Confirm the budget email\'s subscription if AWS asks.</p>',
+      checks: ['terraform apply printed AWS_ROLE_ARN, TF_STATE_BUCKET and AWS_REGION', 'I can explain why the bootstrap state is local and not in S3', 'I found the trust policy on lab-github-deploy in the IAM console and read its sub condition'],
+      ties: [['terraform-state.html', 'Terraform State'], ['../entra-aws/sts-roles.html', 'AWS STS and IAM Roles'], ['../entra-aws/iam-policy.html', 'IAM Policy Evaluation']] },
+    { name: '3. First deploy', on: ['n-gh', 'n-sts', 'n-s3', 'n-vpc', 'n-web', 'n-db', 'n-ssm', 'w-oidc', 'w-state', 'w-build', 'w-db', 'w-ssm', 'l-oidc', 'l-db'],
+      body: '<h3>Stage 3: connect GitHub and deploy the website</h3><ol>' +
+        '<li>In your repo: <strong>Settings &gt; Secrets and variables &gt; Actions &gt; Variables</strong>. Add <code>AWS_ROLE_ARN</code>, <code>TF_STATE_BUCKET</code> and <code>AWS_REGION</code> with the bootstrap outputs. They are variables, not secrets: the role trusts only your repo, so knowing its ARN gets nobody anywhere.</li>' +
+        '<li><strong>Actions &gt; deploy &gt; Run workflow</strong>. Open the run and watch the steps.</li></ol>' +
+        code('Sign in to AWS with OIDC   # GitHub token -> STS AssumeRoleWithWebIdentity\nWho am I?                  # arn:aws:sts::111122223333:assumed-role/lab-github-deploy/GitHubActions\nterraform init             # backend "s3" with bucket/key/region from -backend-config\nterraform plan             # Plan: 23 to add, 0 to change, 0 to destroy.\nterraform apply            # RDS is the slow one: 5 to 10 minutes\nShow the URLs              # website_url = "http://203.0.113.25"') +
+        '<p>Open <code>website_url</code> from the job summary. Each refresh is a row in PostgreSQL; sign the guestbook. The server never had the password in its code: it read it from SSM Parameter Store through its IAM role.</p>' +
+        '<p>Look around: the state file in your S3 bucket under <code>lab/terraform.tfstate</code> (download it and find the database password in plain text, which is why the bucket is private), and the server in Systems Manager &gt; Session Manager. No SSH key and no port 22.</p>',
+      checks: ['The deploy run is green and shows website_url', 'The website counts my visits and keeps guestbook notes', 'I found the DB password inside the state file', 'I connected to the server with Session Manager'],
+      ties: [['terraform-basics.html', 'Terraform Basics'], ['terraform-state.html', 'Terraform State'], ['../authentication/jwt.html', 'Bearer Tokens and JWT']] },
+    { name: '4. Change by PR', on: ['n-gh', 'n-sts', 'n-s3', 'n-vpc', 'n-ecs', 'w-oidc', 'w-state', 'w-build', 'l-oidc'],
+      body: '<h3>Stage 4: add ECS through a pull request</h3><p>From now on nothing changes except through a PR. Turn on the ECS module:</p>' +
+        code('git switch -c ecs\n# infra/terraform.tfvars\nenable_ecs   = true\n\ngit commit -am "Add ECS" && git push -u origin ecs\ngh pr create --fill') +
+        '<p>The PR runs <strong>plan only</strong>: the job summary shows what would happen, for example <code>module.ecs[0].aws_ecs_cluster.this will be created</code>. Read it like a reviewer, then merge. The push to <code>main</code> runs the apply.</p>' +
+        '<p>You now have an ECS cluster, one t3.micro container instance that joined it at boot (<code>ECS_CLUSTER=lab-cluster</code> in its user data), a task definition, and a service keeping one nginx task running. Open <code>ecs_url</code> (port 8080).</p>' +
+        '<p>Try a replacement: in <code>infra/modules/web/app.py</code>, change the heading text and open a PR. The plan shows <code>module.web[0].aws_instance.web must be replaced</code>, because <code>user_data_replace_on_change = true</code>. Merge it and watch the instance ID change on the page. The database keeps every row.</p>',
+      checks: ['The PR showed a plan and did not apply', 'After merge, ecs_url shows "Hello from ECS"', 'I saw -/+ for the web server after changing app.py, and my guestbook survived'],
+      ties: [['terraform-basics.html', 'Terraform Basics: reading a plan'], ['terraform-modules.html', 'Modules and count']] },
+    { name: '5. Entra sign-in', on: ['n-entra', 'n-sts', 'w-saml', 'l-saml', 'n-gh'],
+      body: '<h3>Stage 5: sign in to the AWS console with Entra ID</h3><p>Optional, and done in two halves: Entra by hand, AWS by Terraform.</p><ol>' +
+        '<li>Entra admin center &gt; <strong>Enterprise apps &gt; New application</strong> &gt; search <strong>AWS Single-Account Access</strong> &gt; Create.</li>' +
+        '<li>In the app: <strong>Single sign-on &gt; SAML</strong>. Download the <strong>Federation Metadata XML</strong>. Save it as <code>infra/entra-metadata.xml</code>. It holds only Entra\'s public signing certificate, so it is fine to commit.</li>' +
+        '<li>PR with the file and <code>enable_entra = true</code>. Merge. The output <code>entra_role_value</code> looks like <code>arn:aws:iam::111122223333:role/lab-entra-readonly,arn:aws:iam::111122223333:saml-provider/lab-entra</code>.</li>' +
+        '<li>Entra: <strong>App registrations &gt; (the AWS app) &gt; App roles &gt; Create app role</strong>. Allowed member types: Users/Groups. Value: paste <code>entra_role_value</code>.</li>' +
+        '<li>Enterprise app &gt; <strong>Users and groups &gt; Add</strong>: pick your user and the new role. (Entra ID Free can\'t assign groups.)</li>' +
+        '<li>Open <code>myapps.microsoft.com</code> and click the AWS tile. You land in the console as <code>lab-entra-readonly</code>: read-only.</li></ol>',
+      checks: ['entra-metadata.xml committed and applied', 'The app role value is role ARN,provider ARN', 'The My Apps tile signs me in to AWS as lab-entra-readonly'],
+      ties: [['../authentication/saml.html', 'SAML 2.0'], ['../entra-aws/entra-to-aws.html', 'Entra ID to AWS, End to End']] },
+    { name: '6. Break it', on: ['n-web', 'n-s3', 'n-vpc'],
+      body: '<h3>Stage 6: drift, locks and lost state</h3><p>Do these on purpose, while nothing depends on the lab.</p><ol>' +
+        '<li><strong>Drift:</strong> in the EC2 console, add inbound SSH (port 22 from 0.0.0.0/0) to the <code>lab-web</code> security group. Run <strong>deploy</strong> by hand. The plan shows "Objects have changed outside of Terraform" and the apply takes the rule out again.</li>' +
+        '<li><strong>Locking:</strong> start <strong>deploy</strong> twice in a row. The workflow\'s <code>concurrency</code> group queues the second. From CloudShell, plan against the same state while a deploy is applying: you get <code>Error acquiring the state lock</code>.' + code('export PATH="$HOME/bin:$PATH"\ncd ~/learning/lab/aws-terraform/infra\nterraform init -backend-config="bucket=tf-state-ACCOUNT_ID-us-east-1" \\\n  -backend-config="key=lab/terraform.tfstate" -backend-config="region=us-east-1"\nterraform plan     # while GitHub is applying') + '</li>' +
+        '<li><strong>Termination:</strong> terminate the web instance in the console. The next plan says it <code>has been deleted</code> and <code>will be created</code>.</li>' +
+        '<li><strong>Old state:</strong> in the S3 console, turn on Show versions for <code>lab/terraform.tfstate</code>. Every apply wrote a new version you could roll back to.</li></ol>',
+      checks: ['A console change showed as drift and was reverted', 'I saw the state lock error', 'I found earlier versions of the state file'],
+      ties: [['terraform-state.html', 'Terraform State: drift and locking']] },
+    { name: '7. Destroy, rebuild', on: ['n-gh', 'n-sts', 'n-s3', 'w-oidc', 'w-state', 'l-oidc'],
+      body: '<h3>Stage 7: tear it down and build it again</h3><ol>' +
+        '<li><strong>Actions &gt; destroy &gt; Run workflow</strong>, type <code>destroy</code>. It ends by checking that <code>terraform state list</code> is empty. The bootstrap pieces stay, so you can rebuild.</li>' +
+        '<li>Check nothing is left: EC2 instances (terminated), RDS (none), VPCs (only the default one).</li>' +
+        '<li><strong>Actions &gt; deploy &gt; Run workflow</strong>. In about ten minutes everything is back, from the same code: new instance IDs, new IPs, an empty database.</li>' +
+        '<li>Finished with the lab for good? Destroy, then in CloudShell:</li></ol>' +
+        code('export PATH="$HOME/bin:$PATH"\ncd ~/learning/lab/aws-terraform/bootstrap\nterraform destroy          # state bucket, GitHub role, OIDC provider, budget') +
+        '<p>Want the lab to clean up after itself? Uncomment the <code>schedule</code> in <code>.github/workflows/destroy.yml</code> and it destroys every night.</p>',
+      checks: ['destroy finished with 0 resources in state', 'deploy rebuilt it all from the code', 'I know how to remove the bootstrap too'],
+      ties: [['terraform-basics.html', 'Terraform Basics: destroy']] }
+  ];
+  var ALL = ['n-gh', 'n-entra', 'n-sts', 'n-s3', 'n-budget', 'n-vpc', 'n-web', 'n-ecs', 'n-db', 'n-ssm',
+    'w-oidc', 'w-state', 'w-build', 'w-db', 'w-ssm', 'w-saml', 'l-oidc', 'l-db', 'l-saml'];
+
+  var KEY = 'learning:aws-lab:checks';
+  var done = {};
+  try { done = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { done = {}; }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) { /* private mode: ticks last for this visit */ } }
+  function stageDone(i) { return STAGES[i].checks.every(function (_, j) { return done[i + '.' + j]; }); }
+
+  var ix = 0;
+  function render() {
+    var s = STAGES[ix];
+    ALL.forEach(function (id) { $(id).classList.toggle('on', s.on.indexOf(id) >= 0); });
+    var html = s.body + '<div class="check" role="group" aria-label="Check your work">' + s.checks.map(function (c, j) {
+      var k = ix + '.' + j;
+      return '<label><input type="checkbox" data-k="' + k + '"' + (done[k] ? ' checked' : '') + '> <span>' + esc(c) + '</span></label>';
+    }).join('') + '</div>';
+    if (s.ties.length) html += '<p class="ties">Goes with: ' + s.ties.map(function (t) { return '<a href="' + t[0] + '">' + esc(t[1]) + '</a>'; }).join(' · ') + '</p>';
+    $('stage').innerHTML = html;
+    renderProgress();
+  }
+  function renderProgress() {
+    var btns = $('steps').children;
+    for (var i = 0; i < btns.length; i++) {
+      if (i === ix) btns[i].setAttribute('aria-current', 'step'); else btns[i].removeAttribute('aria-current');
+      btns[i].innerHTML = esc(STAGES[i].name) + (stageDone(i) ? ' <span class="tick" aria-label="done">✓</span>' : '');
+    }
+    var n = STAGES.filter(function (_, i) { return stageDone(i); }).length;
+    $('progress').textContent = '· ' + n + ' of ' + STAGES.length + ' done';
+    $('prev').disabled = ix === 0;
+    $('next').textContent = ix === STAGES.length - 1 ? 'Start over' : 'Next stage';
+  }
+  STAGES.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.addEventListener('click', function () { ix = i; render(); });
+    $('steps').appendChild(b);
+  });
+  $('stage').addEventListener('change', function (e) {
+    var k = e.target.dataset && e.target.dataset.k;
+    if (!k) return;
+    done[k] = e.target.checked; save(); renderProgress();
+  });
+  $('stage').addEventListener('click', function (e) {
+    if (!e.target.classList.contains('copy')) return;
+    var btn = e.target, text = btn.nextElementSibling.textContent;
+    function ok() { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, function () {});
+  });
+  $('next').addEventListener('click', function () { ix = (ix + 1) % STAGES.length; render(); window.scrollTo({ top: $('h-stages').offsetTop - 10 }); });
+  $('prev').addEventListener('click', function () { if (ix > 0) { ix--; render(); } });
+
+  window.__lab = { stages: STAGES };
+  render();
+})();
+</script>
+<script type="text/plain" id="learn-prompt">
+I am learning the Lab: GitHub to AWS with Terraform, a hands-on lab that deploys AWS infrastructure from GitHub Actions into my own free AWS account. Act as a patient tutor and help me understand each piece well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules -> Lab: GitHub to AWS.
+
+Cover exactly these points:
+1. Cost: new AWS accounts on the Free plan get $100 (up to $200) in credits for 6 months; older accounts have a 12-month free tier. The lab stays small: t3.micro EC2, db.t4g.micro RDS with 20 GB gp2, no NAT gateway and no load balancer (both bill by the hour), and a $5 AWS Budgets alert. Public IPv4 addresses cost $0.005 an hour. Destroy when you stop.
+2. Bootstrap, run once from AWS CloudShell with local state: an S3 state bucket (versioned, encrypted, public access blocked), an IAM OIDC provider for token.actions.githubusercontent.com, a deploy role, and the budget. Why the bootstrap can't keep its state in the bucket it creates.
+3. GitHub to AWS without keys: the workflow has permissions id-token: write, gets a signed OIDC token (a JWT) from GitHub, and aws-actions/configure-aws-credentials calls STS AssumeRoleWithWebIdentity. The role's trust policy checks aud = sts.amazonaws.com and sub = repo:OWNER/REPO:ref:refs/heads/main or repo:OWNER/REPO:pull_request. The credentials expire in an hour. AWS_ROLE_ARN, TF_STATE_BUCKET and AWS_REGION are repository variables, not secrets.
+4. Least privilege for the pipeline: PowerUserAccess (everything but IAM and Organizations) plus an inline policy that allows IAM actions only on roles and instance profiles named lab-* and SAML providers named lab-*.
+5. The pipeline: on a pull request, terraform fmt -check, init with -backend-config (bucket, key, region; use_lockfile = true in the code), validate and plan, with the plan in the job summary. On merge to main, apply the saved plan. A concurrency group runs one Terraform job at a time, and the S3 lock file guards the state as well.
+6. The stack as modules wired in a root module, with stages switched on by bool variables and count (enable_web, enable_ecs, enable_entra), so module addresses look like module.web[0].aws_instance.web.
+7. The website: a VPC with two public and two private subnets and no NAT; an EC2 t3.micro running a Python site that reads and writes PostgreSQL on RDS; the database in private subnets, reachable on 5432 only from the web server's security group; the password generated by random_password, stored as an SSM SecureString parameter, and read by the server through its IAM role (instance profile). The password is also in the Terraform state in plain text, which is why the state bucket is private; manage_master_user_password = true would keep it in Secrets Manager instead. No SSH: Session Manager.
+8. ECS on EC2: an ECS cluster, a t3.micro container instance from the ECS-optimized AMI that joins the cluster with ECS_CLUSTER in its user data and needs the AmazonEC2ContainerServiceforEC2Role policy, a task definition (bridge networking, host port 8080 to container port 80), and a service that keeps one task running.
+9. Entra ID sign-in: the AWS Single-Account Access enterprise app in Entra (Entra ID Free supports SAML SSO, but group assignment needs P1), its federation metadata XML turned into an IAM SAML provider by Terraform, a read-only role trusting it with sts:AssumeRoleWithSAML and SAML:aud = https://signin.aws.amazon.com/saml, and the Entra app role value "role ARN,provider ARN".
+10. Changing things only through pull requests: reading a plan in the PR, and why changing app.py replaces the web server (user_data_replace_on_change) while the database keeps its data.
+11. Breaking it on purpose: console drift reverted by the next apply, the state lock error, a terminated instance recreated, and earlier state versions in the versioned bucket.
+12. Teardown and rebuild: the destroy workflow (manual, typed confirmation, optional nightly schedule) leaves the bootstrap in place; running deploy again rebuilds everything from the code; terraform destroy in the bootstrap removes the rest.
+
+Use real examples (HCL, workflow YAML, AWS CLI and terraform commands and their output) when you explain.
+</script>
+<script src="../assets/learn-prompt.js"></script>
+</body>
+</html>

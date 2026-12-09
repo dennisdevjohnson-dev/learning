@@ -104,3 +104,14 @@ plan.md                     this plan (committed, per the working agreement)
 # Addendum: per-section reading order on the home page (2026-12-08)
 
 The single 10-step learning path under the cards looked like it belonged to one section and left Infrastructure as Code out. It's replaced by a "Reading order" block: one numbered list per section, laid out in the same grid as the section cards, so each list sits under its card on desktop and stacks on phones. The Entra ID → AWS list is marked "After Authentication", and the intro says to read Authentication, then Entra ID → AWS, to understand the sign-in.
+
+---
+
+# Addendum: EC2/ECS examples and the hands-on lab (2026-12-09)
+
+**Request:** focus the Terraform examples on EC2 servers and ECS, then build a free lab covering everything: free AWS (and free Entra if possible), Terraform run from GitHub Actions deploying to AWS, a simple website on EC2 with a database, and easy teardown and rebuild.
+
+- **Pages:** Basics now builds an EC2 instance, an ECS cluster and an ECS service; the partial-apply failure is `ClusterContainsTasksException` (tasks started by hand). State: drift on an EC2 instance (tag) and its security group (SSH opened), a team race over ECS services, import of an instance. Modules: an ECS-on-EC2 module (cluster, container instances, optional CPU alarm) and the `ec2-instance` registry module. Prompts and lab tests follow.
+- **Lab page** `iac/aws-lab.html`: architecture diagram that lights up per stage, cost table, 8 stages with copyable commands and checklists (ticks in localStorage, guarded), troubleshooting.
+- **Lab code** `lab/aws-terraform/`: `bootstrap/` (CloudShell, local state: S3 state bucket, GitHub OIDC provider, `lab-github-deploy` role limited to `lab-*` IAM, $5 budget), `infra/` (network without NAT, RDS PostgreSQL db.t4g.micro with password in SSM, EC2 Python site, ECS on EC2 with nginx, Entra SAML provider and read-only role; stages switched by bools), workflows `deploy.yml` (PR plan, merge apply, manual rebuild) and `destroy.yml` (typed confirmation, optional nightly schedule).
+- **Verification:** `check_site.py`, `iac_lab_test.mjs` (80 checks) and `browser_test.mjs` pass apart from the Google Fonts requests this sandbox can't make. Terraform isn't available in the sandbox, so `lab-validate.yml` runs `terraform fmt -check`, `init -backend=false` and `validate` on both roots in CI, plus actionlint on the workflows. The app was smoke-tested locally against a stub database. Not tested: a real apply in an AWS account.

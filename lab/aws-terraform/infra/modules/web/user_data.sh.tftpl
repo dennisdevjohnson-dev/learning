@@ -1,0 +1,32 @@
+#!/bin/bash
+# Runs once, as root, on the server's first boot. Log: /var/log/cloud-init-output.log
+set -euxo pipefail
+
+dnf install -y python3-psycopg2 || { dnf install -y python3-pip && pip3 install psycopg2-binary; }
+
+mkdir -p /opt/lab
+cat > /opt/lab/config.json <<'JSON'
+{"host": "${db_host}", "db": "${db_name}", "user": "${db_user}", "param": "${db_password_name}", "region": "${region}"}
+JSON
+
+cat > /opt/lab/app.py <<'PY'
+${app_py}
+PY
+
+cat > /etc/systemd/system/lab-web.service <<'UNIT'
+[Unit]
+Description=Lab website
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/lab/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now lab-web

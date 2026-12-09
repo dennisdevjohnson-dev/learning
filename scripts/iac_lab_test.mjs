@@ -189,6 +189,24 @@ check("modules: reset restores defaults", (await txt("m-sum")).includes("envs/de
 await sel("#steps button:nth-child(4)");
 check("modules: step 4 shows ECS cluster, container instances and the optional alarm", has(await txt("step-msg"), 'resource "aws_ecs_cluster" "this"', "ECS_CLUSTER=", "count               = var.alarms ? 1 : 0"));
 
+/* ---------------- Lab: GitHub to AWS ---------------- */
+await s.goto(s.BASE + "iac/aws-lab.html");
+check("lab: 8 stages, stage 0 shown first", (await s.ev("document.querySelectorAll('#steps button').length")) === 8 && (await txt("stage")).includes("Stage 0"));
+await sel("#steps button:nth-child(4)");
+check("lab: first deploy stage lights the website, database and OIDC wire, not ECS",
+  (await s.ev("['n-web','n-db','n-ssm','w-oidc'].every(id => document.getElementById(id).classList.contains('on'))")) && !(await s.ev("document.getElementById('n-ecs').classList.contains('on')")));
+check("lab: first deploy stage shows the OIDC sign-in and the plan count", has(await txt("stage"), "AssumeRoleWithWebIdentity", "Plan: 23 to add"));
+await sel("#steps button:nth-child(5)");
+check("lab: ECS stage lights ECS only in the VPC", (await s.ev("document.getElementById('n-ecs').classList.contains('on')")) && !(await s.ev("document.getElementById('n-web').classList.contains('on')")));
+await sel("#steps button:nth-child(1)");
+await s.ev("document.querySelectorAll('#stage input[type=checkbox]').forEach(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })");
+check("lab: ticking every check marks the stage done", (await txt("steps")).includes("✓") && (await txt("progress")).includes("1 of 8 done"), await txt("progress"));
+await s.goto(s.BASE + "iac/aws-lab.html");
+check("lab: ticks survive a reload", (await txt("progress")).includes("1 of 8 done"), await txt("progress"));
+await s.ev("localStorage.clear()");
+check("lab: Next walks to the last stage, then Start over", await (async () => { for (let i = 0; i < 7; i++) await click("next"); return (await txt("next")) === "Start over" && (await txt("stage")).includes("Stage 7"); })());
+check("lab: teardown stage has the bootstrap destroy command", (await txt("stage")).includes("terraform destroy          # state bucket"));
+
 check("no JS errors on any page", s.problems.length === 0, s.problems.join(" | "));
 console.log(results.join("\n"));
 const failed = results.filter((r) => r.startsWith("FAIL")).length;

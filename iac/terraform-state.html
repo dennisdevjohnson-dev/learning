@@ -439,7 +439,7 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
       <div class="panel"><h3>Guard it like a secret</h3><p>State holds secrets in plain text. Never commit it, encrypt the bucket, and limit who can read it.</p></div>
     </div>
     <div class="next" aria-label="Where this page sits in the series">
-      <span>Terraform basics</span><i>→</i><span class="here">State</span><i>→</i><span>Variables, outputs and modules</span>
+      <span>Terraform basics</span><i>→</i><span class="here">State</span><i>→</i><span>Variables, outputs and modules</span><i>→</i><span>Lab: GitHub to AWS</span>
     </div>
   </section>
 </main>
@@ -851,7 +851,7 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
 })();
 </script>
 <script type="text/plain" id="learn-prompt">
-I am learning Terraform state. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules.
+I am learning Terraform state. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules -> Lab: GitHub to AWS.
 
 Cover exactly these points:
 1. What state is: a JSON file (terraform.tfstate by default) that maps each resource address in the code, like aws_instance.web (or aws_instance.app[0], or module.x.aws_ecs_cluster.this), to the real object's ID, like the EC2 instance i-0abcdef1234567890, and caches its attributes. terraform state list shows the addresses. The serial goes up on every write.

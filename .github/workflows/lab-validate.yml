@@ -1,0 +1,41 @@
+# Checks the Terraform in lab/aws-terraform: formatting and validation only.
+# No AWS credentials: init runs with -backend=false.
+name: lab-validate
+
+on:
+  pull_request:
+    paths: ["lab/**", ".github/workflows/lab-validate.yml"]
+  push:
+    branches: [main]
+    paths: ["lab/**", ".github/workflows/lab-validate.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dir: [lab/aws-terraform/bootstrap, lab/aws-terraform/infra]
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint the lab's GitHub Actions workflows
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color lab/aws-terraform/.github/workflows/*.yml .github/workflows/*.yml
