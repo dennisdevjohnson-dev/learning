@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Infrastructure as Code · Learning</title>
-<meta name="description" content="Infrastructure as Code with Terraform: the plan/apply workflow, state, variables, outputs and modules.">
+<meta name="description" content="Infrastructure as Code with Terraform on EC2 and ECS: the plan/apply workflow, state, modules, and a free hands-on lab deploying from GitHub Actions to AWS.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
@@ -15,7 +15,7 @@
   <header>
     <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Home</a> / Infrastructure as Code</nav>
     <h1>Infrastructure as Code</h1>
-    <p class="lede">Build AWS from code instead of console clicks, using Terraform. Read these in order: each one builds on the one before it.</p>
+    <p class="lede">Build AWS from code instead of console clicks, using Terraform. The examples are EC2 servers and ECS. Read these in order: each one builds on the one before it, and the lab puts all of it to work in your own free AWS account.</p>
   </header>
 
   <ol class="cards">
@@ -31,7 +31,7 @@
       <a class="card" href="terraform-state.html">
         <span class="num">2</span>
         <h2>Terraform State</h2>
-        <p>How Terraform remembers what it built. Drift, remote state in S3 with locking, secrets in state, and importing what already exists.</p>
+        <p>How Terraform remembers what it built. Drift on an EC2 server, remote state in S3 with locking, secrets in state, and importing what already exists.</p>
         <span class="meta">Open →</span>
       </a>
     </li>
@@ -39,7 +39,15 @@
       <a class="card" href="terraform-modules.html">
         <span class="num">3</span>
         <h2>Variables, Outputs and Modules</h2>
-        <p>Make the code reusable: inputs, locals and outputs, packaged as a module and used for dev and prod with different values.</p>
+        <p>Make the code reusable: inputs, locals and outputs, packaged as an ECS-on-EC2 module and used for dev and prod with different values.</p>
+        <span class="meta">Open →</span>
+      </a>
+    </li>
+    <li>
+      <a class="card" href="aws-lab.html">
+        <span class="num">4</span>
+        <h2>Lab: GitHub to AWS with Terraform</h2>
+        <p>Hands-on and free: GitHub Actions plans each pull request and applies each merge with OIDC, no keys. An EC2 website with PostgreSQL, ECS, Entra sign-in, then destroy and rebuild.</p>
         <span class="meta">Open →</span>
       </a>
     </li>

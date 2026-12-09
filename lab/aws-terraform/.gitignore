@@ -1,0 +1,8 @@
+# Terraform working files and state. State holds secrets: never commit it.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Do commit .terraform.lock.hcl
+bootstrap/terraform.tfvars

@@ -206,20 +206,20 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   }
 }</span>
 
-<span data-b="resource">resource "aws_s3_bucket" "reports" {
-  bucket = "example-reports-dev"
-}
-
-resource "aws_s3_bucket_versioning" "reports" {
-  bucket = <span data-b="ref">aws_s3_bucket.reports.id</span>
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_instance" "web" {
+<span data-b="resource">resource "aws_instance" "web" {
   ami           = <span data-b="ref">data.aws_ami.al2023.id</span>
   instance_type = "t3.micro"
+}
+
+resource "aws_ecs_cluster" "app" {
+  name = "example-app-dev"
+}
+
+resource "aws_ecs_service" "web" {
+  name            = "web"
+  cluster         = <span data-b="ref">aws_ecs_cluster.app.id</span>
+  task_definition = "web:1"
+  desired_count   = 1
 }</span></pre>
       <div class="panel explain">
         <h3 id="blk-title"></h3>
@@ -275,7 +275,7 @@ resource "aws_instance" "web" {
         <tr><th>Symbol</th><th>Plan says</th><th>Meaning</th><th>Typical cause</th></tr>
         <tr><td class="sym add">+</td><td><code>will be created</code></td><td>New object.</td><td>A new resource block.</td></tr>
         <tr><td class="sym chg">~</td><td><code>will be updated in-place</code></td><td>The same object is changed through the API.</td><td>A tag, or an EC2 <code>instance_type</code>.</td></tr>
-        <tr><td class="sym rep">-/+</td><td><code>must be replaced</code></td><td>The old object is destroyed, then a new one is created. Its data goes with it.</td><td>An attribute the API can't change, marked <code># forces replacement</code>, like a bucket name or an AMI.</td></tr>
+        <tr><td class="sym rep">-/+</td><td><code>must be replaced</code></td><td>The old object is destroyed, then a new one is created. Its data goes with it.</td><td>An attribute the API can't change, marked <code># forces replacement</code>, like an EC2 <code>ami</code> or an ECS cluster <code>name</code>.</td></tr>
         <tr><td class="sym del">-</td><td><code>will be destroyed</code></td><td>The object is deleted.</td><td>The resource block was removed.</td></tr>
       </table>
     </div>
@@ -288,11 +288,11 @@ resource "aws_instance" "web" {
     <div class="lab">
       <div class="stack">
         <div class="panel fields">
-          <label class="wide" for="f-bucket">aws_s3_bucket.reports · bucket
-            <input type="text" id="f-bucket" value="example-reports-dev" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="f-bucket-err">
-            <span class="fielderr" id="f-bucket-err"></span>
+          <label class="wide" for="f-cluster">aws_ecs_cluster.app · name
+            <input type="text" id="f-cluster" value="example-app-dev" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="f-cluster-err">
+            <span class="fielderr" id="f-cluster-err"></span>
           </label>
-          <label for="f-env">tags.Environment
+          <label for="f-env">aws_ecs_cluster.app · tags.Environment
             <select id="f-env"><option>dev</option><option>prod</option></select>
           </label>
           <label for="f-type">aws_instance.web · instance_type
@@ -304,7 +304,7 @@ resource "aws_instance" "web" {
               <option value="ami-0fedcba9876543210">ami-0fedcba9876543210 (November)</option>
             </select>
           </label>
-          <label class="check wide" for="f-ver"><input type="checkbox" id="f-ver" checked> <span>Keep the <code>aws_s3_bucket_versioning</code> block</span></label>
+          <label class="check wide" for="f-svc"><input type="checkbox" id="f-svc" checked> <span>Keep the <code>aws_ecs_service</code> block</span></label>
         </div>
       </div>
       <pre id="code" aria-label="Your main.tf"></pre>
@@ -322,7 +322,7 @@ resource "aws_instance" "web" {
       </div>
       <div class="cloud" id="cloud">
         <span class="tag">AWS account 111122223333 · us-east-1 (simulated)</span>
-        <div class="res" id="r-bucket"></div>
+        <div class="res" id="r-cluster"></div>
         <div class="res" id="r-inst"></div>
       </div>
       <div class="status" id="apply-sum" aria-live="polite"></div>
@@ -334,11 +334,11 @@ resource "aws_instance" "web" {
     <h2 id="h-try">Try this</h2>
     <div class="panel">
       <ol class="try">
-        <li>Apply. Three objects are created. The bucket is created before its versioning, because the versioning block references the bucket.</li>
+        <li>Apply. Three objects are created. The cluster is created before the service, because the service block references the cluster.</li>
         <li>Change <code>tags.Environment</code> or <code>instance_type</code>. The plan shows <code>~</code>: the same objects are updated in place.</li>
         <li>Change the AMI. The instance <code>must be replaced</code>: <code>-/+</code>, and the plan counts 1 to add and 1 to destroy.</li>
-        <li>Untick the versioning block. Removing code means <code>-</code> destroy.</li>
-        <li>The failure: apply, click "App uploads 3 files", then rename the bucket and apply. The replacement plan looks fine, but S3 refuses to delete a bucket that isn't empty. The apply stops halfway: the versioning was already deleted. Empty the bucket and apply again.</li>
+        <li>Untick the service block. Removing code means <code>-</code> destroy.</li>
+        <li>The failure: apply, click "Someone runs 2 tasks by hand", then rename the cluster and apply. The replacement plan looks fine, but ECS refuses to delete a cluster that still has tasks running. The apply stops halfway: the service was already deleted. Stop those tasks and apply again.</li>
       </ol>
     </div>
   </section>
@@ -346,12 +346,12 @@ resource "aws_instance" "web" {
   <section aria-labelledby="h-facts">
     <h2 id="h-facts">Three things to remember</h2>
     <div class="facts">
-      <div class="panel"><h3>Plan, read, then apply</h3><p>The plan is the review. Look hardest for <code>-/+</code> and <code>-</code>: a replaced bucket or database is a new, empty one.</p></div>
+      <div class="panel"><h3>Plan, read, then apply</h3><p>The plan is the review. Look hardest for <code>-/+</code> and <code>-</code>: a replaced server or database is a new, empty one.</p></div>
       <div class="panel"><h3>The code is the source of truth</h3><p>Change the code, not the console. Terraform makes the account match the files, and Git shows who changed what.</p></div>
-      <div class="panel"><h3>References set the order</h3><p>Writing <code>aws_s3_bucket.reports.id</code> makes a dependency. Terraform creates in that order and destroys in reverse.</p></div>
+      <div class="panel"><h3>References set the order</h3><p>Writing <code>aws_ecs_cluster.app.id</code> makes a dependency. Terraform creates in that order and destroys in reverse.</p></div>
     </div>
     <div class="next" aria-label="Where this page sits in the series">
-      <span class="here">Terraform basics</span><i>→</i><span>State</span><i>→</i><span>Variables, outputs and modules</span>
+      <span class="here">Terraform basics</span><i>→</i><span>State</span><i>→</i><span>Variables, outputs and modules</span><i>→</i><span>Lab: GitHub to AWS</span>
     </div>
   </section>
 </main>
@@ -365,9 +365,9 @@ resource "aws_instance" "web" {
   var BLOCKS = {
     terraform: ['terraform', 'Settings for Terraform itself. required_providers says which plugins this code needs and pins their versions (hashicorp/aws, any 6.x). required_version pins the Terraform CLI.'],
     provider: ['provider "aws"', 'Configures the plugin. The AWS provider turns resource blocks into AWS API calls in this region. Credentials are not in the code: it finds them in your environment, the same way the AWS CLI does (for example an SSO profile).'],
-    resource: ['resource', 'Something Terraform creates and owns. It has two labels: the type from the provider (aws_s3_bucket) and your name for it (reports). Together they make the address aws_s3_bucket.reports. Since AWS provider v4, bucket settings like versioning are separate resources.'],
+    resource: ['resource', 'Something Terraform creates and owns. It has two labels: the type from the provider (aws_instance) and your name for it (web). Together they make the address aws_instance.web. Here that is one EC2 server, plus an ECS cluster and a service that keeps one copy of the web container running in it.'],
     data: ['data', 'A data source only reads. This one looks up the newest Amazon Linux 2023 AMI, so the code doesn\'t hard-code an ID. Terraform never creates or deletes anything for a data block.'],
-    ref: ['references', 'type.name.attribute points at another block. Because the versioning resource uses aws_s3_bucket.reports.id, Terraform knows it depends on the bucket: it creates the bucket first and destroys it last. You rarely need depends_on.']
+    ref: ['references', 'type.name.attribute points at another block. The instance uses data.aws_ami.al2023.id, and the service uses aws_ecs_cluster.app.id, so Terraform knows the service depends on the cluster: it creates the cluster first and destroys it last. You rarely need depends_on.']
   };
   function showBlock(b) {
     var segs = document.querySelectorAll('#blk-seg button');
@@ -450,31 +450,31 @@ resource "aws_instance" "web" {
 
   /* ---------- The simulated config and account ---------- */
   var AMIS = ['ami-0123456789abcdef0', 'ami-0fedcba9876543210'];
-  function defaults() { return { bucket: 'example-reports-dev', env: 'dev', type: 't3.micro', ami: AMIS[0], versioning: true }; }
-  function emptyAccount() { return { bucket: null, ver: null, inst: null }; }
+  function defaults() { return { cluster: 'example-app-dev', env: 'dev', type: 't3.micro', ami: AMIS[0], service: true }; }
+  function emptyAccount() { return { cluster: null, svc: null, inst: null }; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function hex(n) { var s = ''; for (var i = 0; i < n; i++) s += '0123456789abcdef'[Math.floor(Math.random() * 16)]; return s; }
-  function validBucket(n) { return /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(n) && n.indexOf('..') < 0; }
-  var BID = 'aws_s3_bucket.reports', VID = 'aws_s3_bucket_versioning.reports', IID = 'aws_instance.web';
-
-  function bucketRows(act, b, c) {
+  function validCluster(n) { return /^[A-Za-z0-9_-]{1,255}$/.test(n); }
+  var CID = 'aws_ecs_cluster.app', SID = 'aws_ecs_service.web', IID = 'aws_instance.web';
+  var ARN = 'arn:aws:ecs:us-east-1:111122223333:';
+  function carn(n) { return ARN + 'cluster/' + n; }
+  function sarn(n) { return ARN + 'service/' + n + '/web'; }
+  function clusterRows(act, k, c) {
     var envEntry = function (s) {
       if (s === '+') return [E('+', 'Environment', q(c.env))];
-      if (s === '-') return [E('-', 'Environment', ch(q(b.env), 'null'))];
-      if (b.env !== c.env) return [E('~', 'Environment', ch(q(b.env), q(c.env)))];
+      if (s === '-') return [E('-', 'Environment', ch(q(k.env), 'null'))];
+      if (k.env !== c.env) return [E('~', 'Environment', ch(q(k.env), q(c.env)))];
       return [E(' ', 'Environment', q(c.env))];
     };
-    if (act === 'create') return [A('+', 'arn', K), A('+', 'bucket', q(c.bucket)), A('+', 'bucket_domain_name', K),
-      A('+', 'force_destroy', 'false'), A('+', 'id', K), M('+', 'tags', envEntry('+')), M('+', 'tags_all', envEntry('+'))];
-    if (act === 'update') return [A(' ', 'id', q(b.name)), M('~', 'tags', envEntry('~')), M('~', 'tags_all', envEntry('~')),
-      C('# (10 unchanged attributes hidden)')];
-    var envS = b.env !== c.env ? '~' : ' ';
-    if (act === 'replace') return [A('~', 'arn', ch(q('arn:aws:s3:::' + b.name), K)),
-      A('~', 'bucket', ch(q(b.name), q(c.bucket)) + ' # forces replacement'),
-      A('~', 'bucket_domain_name', ch(q(b.name + '.s3.amazonaws.com'), K)), A('~', 'id', ch(q(b.name), K)),
-      M(envS, 'tags', envEntry(envS)), M(envS, 'tags_all', envEntry(envS)), C('# (8 unchanged attributes hidden)')];
-    return [A('-', 'arn', ch(q('arn:aws:s3:::' + b.name), 'null')), A('-', 'bucket', ch(q(b.name), 'null')),
-      A('-', 'force_destroy', 'false -> null'), A('-', 'id', ch(q(b.name), 'null')),
+    if (act === 'create') return [A('+', 'arn', K), A('+', 'id', K), A('+', 'name', q(c.cluster)),
+      M('+', 'tags', envEntry('+')), M('+', 'tags_all', envEntry('+')), C('# (1 block not shown)')];
+    if (act === 'update') return [A(' ', 'id', q(carn(k.name))), A(' ', 'name', q(k.name)), M('~', 'tags', envEntry('~')), M('~', 'tags_all', envEntry('~')),
+      C('# (1 unchanged attribute hidden)'), C('# (1 unchanged block hidden)')];
+    var envS = k.env !== c.env ? '~' : ' ';
+    if (act === 'replace') return [A('~', 'arn', ch(q(carn(k.name)), K)), A('~', 'id', ch(q(carn(k.name)), K)),
+      A('~', 'name', ch(q(k.name), q(c.cluster)) + ' # forces replacement'),
+      M(envS, 'tags', envEntry(envS)), M(envS, 'tags_all', envEntry(envS)), C('# (1 unchanged block hidden)')];
+    return [A('-', 'arn', ch(q(carn(k.name)), 'null')), A('-', 'id', ch(q(carn(k.name)), 'null')), A('-', 'name', ch(q(k.name), 'null')),
       M('-', 'tags', envEntry('-'), ' -> null'), M('-', 'tags_all', envEntry('-'), ' -> null')];
   }
   function instRows(act, i, c) {
@@ -494,42 +494,42 @@ resource "aws_instance" "web" {
     return [A('-', 'ami', ch(q(i.ami), 'null')), A('-', 'arn', ch(q(arn), 'null')), A('-', 'id', ch(q(i.id), 'null')),
       A('-', 'instance_type', ch(q(i.type), 'null')), M('-', 'tags', name('-'), ' -> null')];
   }
-  function verRows(act, v, bAct, c) {
-    if (act === 'create') return [A('+', 'bucket', bAct === 'create' || bAct === 'replace' ? K : q(c.bucket)), A('+', 'id', K),
-      B('+', 'versioning_configuration', [A('+', 'mfa_delete', K), A('+', 'status', q('Enabled'))])];
-    if (act === 'replace') return [A('~', 'bucket', ch(q(v.bucket), K) + ' # forces replacement'), A('~', 'id', ch(q(v.bucket), K)),
-      C('# (1 unchanged block hidden)')];
-    return [A('-', 'bucket', ch(q(v.bucket), 'null')), A('-', 'id', ch(q(v.bucket), 'null')),
-      B('-', 'versioning_configuration', [A('-', 'status', ch(q('Enabled'), 'null'))])];
+  function svcRows(act, v, kAct, c) {
+    if (act === 'create') return [A('+', 'cluster', kAct === 'create' || kAct === 'replace' ? K : q(carn(c.cluster))), A('+', 'desired_count', '1'),
+      A('+', 'id', K), A('+', 'launch_type', K), A('+', 'name', q('web')), A('+', 'task_definition', q('web:1')), C('# (14 more attributes, known after apply)')];
+    if (act === 'replace') return [A('~', 'cluster', ch(q(carn(v.cluster)), K) + ' # forces replacement'), A('~', 'id', ch(q(sarn(v.cluster)), K)),
+      A(' ', 'name', q('web')), C('# (18 unchanged attributes hidden)')];
+    return [A('-', 'cluster', ch(q(carn(v.cluster)), 'null')), A('-', 'desired_count', '1 -> null'), A('-', 'id', ch(q(sarn(v.cluster)), 'null')),
+      A('-', 'name', ch(q('web'), 'null')), A('-', 'task_definition', ch(q('web:1'), 'null'))];
   }
   function act(a, type, name, rows, why) { return { act: a, type: type, name: name, rows: rows, why: why }; }
 
   // Config vs account, in address order (that's how Terraform prints them).
   function plan(c, r) {
-    var acts = [], b = r.bucket, v = r.ver, i = r.inst, bAct = null;
+    var acts = [], k = r.cluster, v = r.svc, i = r.inst, kAct = null;
+    if (!k) kAct = 'create'; else if (k.name !== c.cluster) kAct = 'replace'; else if (k.env !== c.env) kAct = 'update';
+    if (kAct) acts.push(act(kAct, 'aws_ecs_cluster', 'app', clusterRows(kAct, k, c)));
+    if (c.service && !v) acts.push(act('create', 'aws_ecs_service', 'web', svcRows('create', null, kAct, c)));
+    else if (!c.service && v) acts.push(act('delete', 'aws_ecs_service', 'web', svcRows('delete', v),
+      '(because ' + SID + ' is not in configuration)'));
+    else if (v && kAct === 'replace') acts.push(act('replace', 'aws_ecs_service', 'web', svcRows('replace', v)));
     if (!i) acts.push(act('create', 'aws_instance', 'web', instRows('create', null, c)));
     else if (i.ami !== c.ami) acts.push(act('replace', 'aws_instance', 'web', instRows('replace', i, c)));
     else if (i.type !== c.type) acts.push(act('update', 'aws_instance', 'web', instRows('update', i, c)));
-    if (!b) bAct = 'create'; else if (b.name !== c.bucket) bAct = 'replace'; else if (b.env !== c.env) bAct = 'update';
-    if (bAct) acts.push(act(bAct, 'aws_s3_bucket', 'reports', bucketRows(bAct, b, c)));
-    if (c.versioning && !v) acts.push(act('create', 'aws_s3_bucket_versioning', 'reports', verRows('create', null, bAct, c)));
-    else if (!c.versioning && v) acts.push(act('delete', 'aws_s3_bucket_versioning', 'reports', verRows('delete', v),
-      '(because ' + VID + ' is not in configuration)'));
-    else if (v && bAct === 'replace') acts.push(act('replace', 'aws_s3_bucket_versioning', 'reports', verRows('replace', v)));
     return acts;
   }
   function destroyPlan(r) {
     var acts = [];
+    if (r.cluster) acts.push(act('delete', 'aws_ecs_cluster', 'app', clusterRows('delete', r.cluster, {})));
+    if (r.svc) acts.push(act('delete', 'aws_ecs_service', 'web', svcRows('delete', r.svc)));
     if (r.inst) acts.push(act('delete', 'aws_instance', 'web', instRows('delete', r.inst)));
-    if (r.bucket) acts.push(act('delete', 'aws_s3_bucket', 'reports', bucketRows('delete', r.bucket, {})));
-    if (r.ver) acts.push(act('delete', 'aws_s3_bucket_versioning', 'reports', verRows('delete', r.ver)));
     return acts;
   }
   function refreshLines(r) {
     var out = [];
+    if (r.cluster) out.push(CID + ': Refreshing state... [id=' + carn(r.cluster.name) + ']');
+    if (r.svc) out.push(SID + ': Refreshing state... [id=' + sarn(r.svc.cluster) + ']');
     if (r.inst) out.push(IID + ': Refreshing state... [id=' + r.inst.id + ']');
-    if (r.bucket) out.push(BID + ': Refreshing state... [id=' + r.bucket.name + ']');
-    if (r.ver) out.push(VID + ': Refreshing state... [id=' + r.ver.bucket + ']');
     return out;
   }
   function planText(c, r, acts) {
@@ -546,7 +546,7 @@ resource "aws_instance" "web" {
   function run(c, r0, destroyAll) {
     var r = clone(r0), acts = destroyAll ? destroyPlan(r) : plan(c, r), out = [], errs = [], n = { add: 0, chg: 0, del: 0 };
     var get = function (t) { return acts.filter(function (a) { return a.type === t; })[0]; };
-    var ia = get('aws_instance'), ba = get('aws_s3_bucket'), va = get('aws_s3_bucket_versioning'), bucketFailed = false;
+    var ia = get('aws_instance'), ka = get('aws_ecs_cluster'), va = get('aws_ecs_service'), clusterFailed = false;
     var gone = function (a) { return a && (a.act === 'delete' || a.act === 'replace'); };
     var made = function (a) { return a && (a.act === 'create' || a.act === 'replace'); };
     var head = refreshLines(r0);
@@ -556,23 +556,24 @@ resource "aws_instance" "web" {
           ? 'No changes. No objects need to be destroyed.\n\nEither you have not created any objects yet or the existing objects were\nalready deleted outside of Terraform.\n\nDestroy complete! Resources: 0 destroyed.'
           : NOCHANGES + '\n\nApply complete! Resources: 0 added, 0 changed, 0 destroyed.') };
     }
-    if (gone(va)) { out.push(VID + ': Destroying... [id=' + r.ver.bucket + ']', VID + ': Destruction complete after 1s');
-      r.ver = null; if (r.bucket) r.bucket.versioning = 'Suspended'; n.del++; }
+    if (gone(va)) { var sid = sarn(r.svc.cluster);
+      out.push(SID + ': Destroying... [id=' + sid + ']', SID + ': Still destroying... [id=' + sid + ', 10s elapsed]', SID + ': Destruction complete after 18s');
+      r.svc = null; if (r.cluster) r.cluster.services = 0; n.del++; }
     if (gone(ia)) { out.push(IID + ': Destroying... [id=' + r.inst.id + ']', IID + ': Still destroying... [id=' + r.inst.id + ', 10s elapsed]',
       IID + ': Destruction complete after 41s'); r.inst = null; n.del++; }
-    if (gone(ba)) {
-      out.push(BID + ': Destroying... [id=' + r.bucket.name + ']');
-      if (r.bucket.objects > 0) {
-        bucketFailed = true;
-        errs.push('╷\n│ Error: deleting S3 Bucket (' + r.bucket.name + '): operation error S3: DeleteBucket, https response error StatusCode: 409, RequestID: EXAMPLE7Q2W3E4R5T, HostID: EXAMPLEhostid=, api error BucketNotEmpty: The bucket you tried to delete is not empty\n│\n│\n╵');
-      } else { out.push(BID + ': Destruction complete after 1s'); r.bucket = null; n.del++; }
+    if (gone(ka)) {
+      out.push(CID + ': Destroying... [id=' + carn(r.cluster.name) + ']');
+      if (r.cluster.tasks > 0) {
+        clusterFailed = true;
+        errs.push('╷\n│ Error: deleting ECS Cluster (' + carn(r.cluster.name) + '): operation error ECS: DeleteCluster, https response error StatusCode: 400, RequestID: EXAMPLE7-Q2W3-E4R5-T6Y7-EXAMPLE, ClusterContainsTasksException: The Cluster cannot be deleted while Tasks are active.\n│\n│\n╵');
+      } else { out.push(CID + ': Destruction complete after 1s'); r.cluster = null; n.del++; }
     }
-    if (made(ba) && !bucketFailed) { out.push(BID + ': Creating...', BID + ': Creation complete after 2s [id=' + c.bucket + ']');
-      r.bucket = { name: c.bucket, env: c.env, objects: 0, versioning: 'Off' }; n.add++; }
-    if (ba && ba.act === 'update') { out.push(BID + ': Modifying... [id=' + r.bucket.name + ']', BID + ': Modifications complete after 1s [id=' + r.bucket.name + ']');
-      r.bucket.env = c.env; n.chg++; }
-    if (made(va) && !bucketFailed) { out.push(VID + ': Creating...', VID + ': Creation complete after 2s [id=' + r.bucket.name + ']');
-      r.ver = { bucket: r.bucket.name }; r.bucket.versioning = 'Enabled'; n.add++; }
+    if (made(ka) && !clusterFailed) { out.push(CID + ': Creating...', CID + ': Creation complete after 11s [id=' + carn(c.cluster) + ']');
+      r.cluster = { name: c.cluster, env: c.env, tasks: 0, services: 0 }; n.add++; }
+    if (ka && ka.act === 'update') { out.push(CID + ': Modifying... [id=' + carn(r.cluster.name) + ']', CID + ': Modifications complete after 1s [id=' + carn(r.cluster.name) + ']');
+      r.cluster.env = c.env; n.chg++; }
+    if (made(va) && !clusterFailed) { out.push(SID + ': Creating...', SID + ': Creation complete after 1s [id=' + sarn(r.cluster.name) + ']');
+      r.svc = { cluster: r.cluster.name }; r.cluster.services = 1; n.add++; }
     if (made(ia)) {
       var id = 'i-0' + hex(16);
       out.push(IID + ': Creating...', IID + ': Still creating... [10s elapsed]', IID + ': Creation complete after 13s [id=' + id + ']');
@@ -594,9 +595,9 @@ resource "aws_instance" "web" {
 
   function hclFor(c) {
     return '# terraform and provider blocks as above\n\n' +
-      'resource "aws_s3_bucket" "reports" {\n  bucket = ' + q(c.bucket) + '\n  tags = {\n    Environment = ' + q(c.env) + '\n  }\n}\n\n' +
-      (c.versioning ? 'resource "aws_s3_bucket_versioning" "reports" {\n  bucket = aws_s3_bucket.reports.id\n  versioning_configuration {\n    status = "Enabled"\n  }\n}\n\n' : '') +
-      'resource "aws_instance" "web" {\n  ami           = ' + q(c.ami) + '\n  instance_type = ' + q(c.type) + '\n  tags = {\n    Name = "web"\n  }\n}';
+      'resource "aws_instance" "web" {\n  ami           = ' + q(c.ami) + '\n  instance_type = ' + q(c.type) + '\n  tags = {\n    Name = "web"\n  }\n}\n\n' +
+      'resource "aws_ecs_cluster" "app" {\n  name = ' + q(c.cluster) + '\n  tags = {\n    Environment = ' + q(c.env) + '\n  }\n}' +
+      (c.service ? '\n\nresource "aws_ecs_service" "web" {\n  name            = "web"\n  cluster         = aws_ecs_cluster.app.id\n  task_definition = "web:1"\n  desired_count   = 1\n}' : '');
   }
 
   /* ---------- Workflow step-through ---------- */
@@ -658,19 +659,19 @@ resource "aws_instance" "web" {
   var cfg, acct, last;
   function resetLab() {
     cfg = defaults(); acct = emptyAccount(); last = null;
-    $('f-bucket').value = cfg.bucket; $('f-env').value = cfg.env; $('f-type').value = cfg.type;
-    $('f-ami').value = cfg.ami; $('f-ver').checked = cfg.versioning;
+    $('f-cluster').value = cfg.cluster; $('f-env').value = cfg.env; $('f-type').value = cfg.type;
+    $('f-ami').value = cfg.ami; $('f-svc').checked = cfg.service;
   }
   function readForm() {
-    cfg = { bucket: $('f-bucket').value.trim(), env: $('f-env').value, type: $('f-type').value, ami: $('f-ami').value, versioning: $('f-ver').checked };
+    cfg = { cluster: $('f-cluster').value.trim(), env: $('f-env').value, type: $('f-type').value, ami: $('f-ami').value, service: $('f-svc').checked };
   }
   function dl(pairs) {
     return '<dl>' + pairs.map(function (p) { return '<dt>' + esc(p[0]) + '</dt><dd>' + esc(p[1]) + '</dd>'; }).join('') + '</dl>';
   }
   function renderLab() {
-    var ok = validBucket(cfg.bucket);
-    $('f-bucket').setAttribute('aria-invalid', String(!ok));
-    $('f-bucket-err').textContent = ok ? '' : 'S3 bucket names are 3–63 characters: lowercase letters, numbers, dots and hyphens.';
+    var ok = validCluster(cfg.cluster);
+    $('f-cluster').setAttribute('aria-invalid', String(!ok));
+    $('f-cluster-err').textContent = ok ? '' : 'ECS cluster names are 1–255 characters: letters, numbers, hyphens and underscores.';
     $('code').textContent = hclFor(cfg);
     if (ok) {
       var acts = plan(cfg, acct);
@@ -678,24 +679,24 @@ resource "aws_instance" "web" {
       $('plan-sum').textContent = acts.length ? summary(acts) : 'No changes. Your infrastructure matches the configuration.';
       $('plan-sum').className = 'status ' + (acts.length ? 'add' : 'ok');
     } else {
-      $('plan-out').textContent = '$ terraform plan\n\n(fix the bucket name first)';
-      $('plan-sum').textContent = 'Invalid bucket name';
+      $('plan-out').textContent = '$ terraform plan\n\n(fix the cluster name first)';
+      $('plan-sum').textContent = 'Invalid cluster name';
       $('plan-sum').className = 'status bad';
     }
     $('b-apply').disabled = !ok;
-    var b = acct.bucket, i = acct.inst;
-    $('r-bucket').className = 'res' + (b ? '' : ' gone');
-    $('r-bucket').innerHTML = '<h3>S3 bucket</h3>' + (b
-      ? dl([['name', b.name], ['tags', 'Environment=' + b.env], ['versioning', b.versioning], ['objects', String(b.objects)]]) +
-        '<div class="row"><button type="button" class="btn ghost small" id="b-upload">App uploads 3 files</button>' +
-        '<button type="button" class="btn ghost small" id="b-empty"' + (b.objects ? '' : ' disabled') + '>Empty bucket</button></div>'
-      : '<p class="note">No bucket yet.</p>');
+    var k = acct.cluster, i = acct.inst;
+    $('r-cluster').className = 'res' + (k ? '' : ' gone');
+    $('r-cluster').innerHTML = '<h3>ECS cluster</h3>' + (k
+      ? dl([['name', k.name], ['tags', 'Environment=' + k.env], ['services', String(k.services)], ['running tasks', String(k.tasks + k.services)]]) +
+        '<div class="row"><button type="button" class="btn ghost small" id="b-run">Someone runs 2 tasks by hand</button>' +
+        '<button type="button" class="btn ghost small" id="b-stop"' + (k.tasks ? '' : ' disabled') + '>Stop those tasks</button></div>'
+      : '<p class="note">No cluster yet.</p>');
     $('r-inst').className = 'res' + (i ? '' : ' gone');
     $('r-inst').innerHTML = '<h3>EC2 instance</h3>' + (i
       ? dl([['id', i.id], ['type', i.type], ['ami', i.ami], ['state', 'running']])
       : '<p class="note">No instance yet.</p>');
-    if ($('b-upload')) $('b-upload').addEventListener('click', function () { acct.bucket.objects += 3; renderLab(); });
-    if ($('b-empty')) $('b-empty').addEventListener('click', function () { acct.bucket.objects = 0; renderLab(); });
+    if ($('b-run')) $('b-run').addEventListener('click', function () { acct.cluster.tasks += 2; renderLab(); });
+    if ($('b-stop')) $('b-stop').addEventListener('click', function () { acct.cluster.tasks = 0; renderLab(); });
     if (last) {
       $('apply-out').innerHTML = colorize(last.text);
       $('apply-sum').textContent = last.sum;
@@ -712,7 +713,7 @@ resource "aws_instance" "web" {
     last = { ok: res.ok, sum: res.sum, text: '$ terraform ' + (destroyAll ? 'destroy' : 'apply') + '\n\n' + res.text };
     renderLab();
   }
-  ['f-bucket', 'f-env', 'f-type', 'f-ami', 'f-ver'].forEach(function (id) {
+  ['f-cluster', 'f-env', 'f-type', 'f-ami', 'f-svc'].forEach(function (id) {
     $(id).addEventListener('input', function () { readForm(); renderLab(); });
     $(id).addEventListener('change', function () { readForm(); renderLab(); });
   });
@@ -730,16 +731,16 @@ resource "aws_instance" "web" {
 })();
 </script>
 <script type="text/plain" id="learn-prompt">
-I am learning Terraform basics (Infrastructure as Code on AWS). Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules.
+I am learning Terraform basics (Infrastructure as Code on AWS). Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules -> Lab: GitHub to AWS.
 
 Cover exactly these points:
 1. What Infrastructure as Code is and why it beats clicking in the console: it is repeatable (the same files build the same thing in every account), reviewable (a change is a pull request and the plan shows its effect first) and versioned (Git history shows who changed what, and you can revert).
-2. The HCL blocks: the terraform block with required_providers (source hashicorp/aws and a version constraint) and required_version; the provider "aws" block with a region, with credentials coming from the environment rather than the code; resource blocks with a type and a name that form an address like aws_s3_bucket.reports; and data sources, which only read (for example data "aws_ami" looking up the latest Amazon Linux 2023 AMI). Since AWS provider v4, S3 settings like versioning are separate resources such as aws_s3_bucket_versioning.
+2. The HCL blocks: the terraform block with required_providers (source hashicorp/aws and a version constraint) and required_version; the provider "aws" block with a region, with credentials coming from the environment rather than the code; resource blocks with a type and a name that form an address like aws_instance.web; and data sources, which only read (for example data "aws_ami" looking up the latest Amazon Linux 2023 AMI). The example builds an EC2 instance, an ECS cluster (aws_ecs_cluster.app) and an ECS service (aws_ecs_service.web) that runs a task definition in that cluster.
 3. The core workflow: terraform init (downloads providers into .terraform and writes .terraform.lock.hcl), terraform plan (reads code, state and real AWS, and changes nothing), terraform apply (shows the plan, waits for yes, makes the API calls and records them in state), running plan again shows "No changes", and terraform destroy (deletes everything the code manages).
-4. Reading plan output: + create ("will be created"), ~ update in-place ("will be updated in-place"), -/+ destroy and then create replacement ("must be replaced", caused by an attribute marked "# forces replacement" such as a bucket name or an EC2 ami), and - destroy ("will be destroyed", for example when a resource block is removed). The summary line, such as "Plan: 1 to add, 0 to change, 0 to destroy.", where a replacement counts as one add and one destroy. What "(known after apply)" means.
-5. Which changes are in-place and which force replacement, for example changing tags or an EC2 instance_type is in-place, but changing the bucket name or the AMI replaces the resource, and replacing a bucket or database means a new empty one.
-6. Dependencies from references: writing aws_s3_bucket.reports.id inside another resource makes it depend on the bucket, so Terraform creates the bucket first and destroys it last. depends_on is rarely needed.
-7. Apply is not all-or-nothing: if S3 refuses to delete a non-empty bucket (BucketNotEmpty) during a replacement, the steps already done stay done, the ones that depend on the failure are skipped, and you fix the cause and apply again.
+4. Reading plan output: + create ("will be created"), ~ update in-place ("will be updated in-place"), -/+ destroy and then create replacement ("must be replaced", caused by an attribute marked "# forces replacement" such as an EC2 ami or an ECS cluster name), and - destroy ("will be destroyed", for example when a resource block is removed). The summary line, such as "Plan: 1 to add, 0 to change, 0 to destroy.", where a replacement counts as one add and one destroy. What "(known after apply)" means.
+5. Which changes are in-place and which force replacement, for example changing tags or an EC2 instance_type is in-place, but changing the AMI or the ECS cluster name replaces the resource (and replacing the cluster also replaces the service in it), and replacing a server or database means a new, empty one.
+6. Dependencies from references: writing aws_ecs_cluster.app.id inside the aws_ecs_service makes it depend on the cluster, so Terraform creates the cluster first and destroys it last. depends_on is rarely needed.
+7. Apply is not all-or-nothing: if ECS refuses to delete a cluster that still has tasks running (ClusterContainsTasksException) during a replacement, the steps already done stay done, the ones that depend on the failure are skipped, and you fix the cause and apply again.
 
 Use real examples (HCL, terraform CLI commands and plan output) when you explain.
 </script>
