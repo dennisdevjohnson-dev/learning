@@ -169,30 +169,29 @@ input[aria-invalid="true"] { border-color: var(--danger); }
   <header>
     <a href="./" style="display:inline-block;margin-bottom:10px;font:500 .85rem var(--mono);color:var(--muted);text-decoration:none">← Infrastructure as Code</a>
     <h1>Terraform State</h1>
-    <p class="lede">Your code says what should exist. AWS knows what does exist. The <strong>state</strong> is Terraform's memory in between: a JSON file that maps each resource in your code, like <code>aws_s3_bucket.reports</code>, to the real object it created, like the bucket <code>example-reports-prod</code>. Without it, Terraform can't tell its own resources from anyone else's.</p>
+    <p class="lede">Your code says what should exist. AWS knows what does exist. The <strong>state</strong> is Terraform's memory in between: a JSON file that maps each resource in your code, like <code>aws_instance.web</code>, to the real object it created, like the EC2 instance <code>i-0abcdef1234567890</code>. Without it, Terraform can't tell its own resources from anyone else's.</p>
   </header>
 
   <section aria-labelledby="h-what">
     <h2 id="h-what">What is in the state file</h2>
     <div class="duo">
 <pre aria-label="main.tf"><span class="dim"># main.tf</span>
-resource "aws_s3_bucket" "reports" {
-  bucket = "example-reports-prod"
+resource "aws_instance" "web" {
+  ami           = data.aws_ami.al2023.id
+  instance_type = "t3.micro"
   tags = {
     Environment = "prod"
   }
 }
 
-resource "aws_s3_bucket_versioning" "reports" {
-  bucket = aws_s3_bucket.reports.id
-  versioning_configuration {
-    status = "Enabled"
-  }
+resource "aws_ecs_cluster" "app" {
+  name = "example-app-prod"
 }
 
 <span class="dim">$ terraform state list</span>
-aws_s3_bucket.reports
-aws_s3_bucket_versioning.reports</pre>
+data.aws_ami.al2023
+aws_ecs_cluster.app
+aws_instance.web</pre>
 <pre aria-label="terraform.tfstate, trimmed"><span class="dim">// terraform.tfstate (trimmed)</span>
 {
   "version": 4,
@@ -202,15 +201,16 @@ aws_s3_bucket_versioning.reports</pre>
   "resources": [
     {
       "mode": "managed",
-      "type": "aws_s3_bucket",
-      "name": "reports",
+      "type": "aws_instance",
+      "name": "web",
       "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
       "instances": [
         {
           "attributes": {
-            "arn": "arn:aws:s3:::example-reports-prod",
-            "bucket": "example-reports-prod",
-            "id": "example-reports-prod",
+            "arn": "arn:aws:ec2:us-east-1:111122223333:instance/i-0abcdef1234567890",
+            "id": "i-0abcdef1234567890",
+            "instance_type": "t3.micro",
+            "private_ip": "10.0.1.25",
             "tags": { "Environment": "prod" }
           }
         }
@@ -266,7 +266,7 @@ aws_s3_bucket_versioning.reports</pre>
 
   backend "s3" {
     bucket       = "example-tfstate-111122223333"
-    key          = "reports/prod/terraform.tfstate"
+    key          = "app/prod/terraform.tfstate"
     region       = "us-east-1"
     encrypt      = true
     use_lockfile = true
@@ -292,7 +292,7 @@ aws_s3_bucket_versioning.reports</pre>
 
   <section aria-labelledby="h-lab1">
     <h2 id="h-lab1">Lab 1: two engineers, one state file</h2>
-    <p class="note">Alice adds IAM role <code>orders-app</code> on her branch. Bob adds <code>billing-app</code> on his. They run <code>terraform apply</code> against the same S3 state within a second of each other.</p>
+    <p class="note">The prod ECS cluster <code>example-app-prod</code> is in state. Alice adds an ECS service <code>orders</code> to it on her branch. Bob adds a service <code>billing</code> on his. They run <code>terraform apply</code> against the same S3 state within a second of each other.</p>
     <div class="panel controls stack">
       <div class="row">
         <div class="seg" role="group" aria-label="State locking">
@@ -303,7 +303,7 @@ aws_s3_bucket_versioning.reports</pre>
       </div>
       <div class="row">
         <button type="button" class="btn ghost" id="l-aplan">Alice: terraform plan</button>
-        <button type="button" class="btn ghost" id="l-afix">Alice: pull Bob's change, import orders-app</button>
+        <button type="button" class="btn ghost" id="l-afix">Alice: pull Bob's change, import orders</button>
         <button type="button" class="btn ghost" id="l-bretry">Bob: pull main, apply again</button>
         <button type="button" class="btn ghost" id="l-reset">Reset</button>
       </div>
@@ -314,7 +314,7 @@ aws_s3_bucket_versioning.reports</pre>
     </div>
     <div class="trio">
       <div class="res"><h3>State in S3 <span class="pill" id="l-lockpill"></span></h3>
-        <span class="note mono" style="font-size:.72rem;overflow-wrap:anywhere">s3://example-tfstate-111122223333/reports/prod/terraform.tfstate · serial <span id="l-serial"></span></span>
+        <span class="note mono" style="font-size:.72rem;overflow-wrap:anywhere">s3://example-tfstate-111122223333/app/prod/terraform.tfstate · serial <span id="l-serial"></span></span>
         <ul class="items" id="l-state"></ul></div>
       <div class="res"><h3>Real AWS <span class="pill">account 111122223333</span></h3><ul class="items" id="l-aws"></ul></div>
     </div>
@@ -323,13 +323,13 @@ aws_s3_bucket_versioning.reports</pre>
 
   <section aria-labelledby="h-lab2">
     <h2 id="h-lab2">Lab 2: drift and lost state</h2>
-    <p class="note">Code and state say the prod bucket is tagged <code>Environment=prod</code> with versioning on. Change things behind Terraform's back, then watch the next plan.</p>
+    <p class="note">Code and state say the prod web server is tagged <code>Environment=prod</code> and its security group only allows port 80. Change things behind Terraform's back, then watch the next plan.</p>
     <div class="panel stack">
       <div class="group"><span class="label">Someone in the AWS console</span>
         <div class="row">
           <button type="button" class="btn ghost" id="d-tag">Add tag CostCenter=1234</button>
-          <button type="button" class="btn ghost" id="d-suspend">Suspend versioning</button>
-          <button type="button" class="btn danger" id="d-delete">Delete the bucket</button>
+          <button type="button" class="btn ghost" id="d-ssh">Open SSH (port 22) to 0.0.0.0/0</button>
+          <button type="button" class="btn danger" id="d-delete">Terminate the instance</button>
         </div></div>
       <div class="group"><span class="label">You, with Terraform</span>
         <div class="row">
@@ -388,28 +388,30 @@ aws_s3_bucket_versioning.reports</pre>
     <h2 id="h-import">Bringing in what already exists</h2>
     <div class="duo">
 <pre aria-label="Import block example">import {
-  to = aws_s3_bucket.legacy
-  id = "example-legacy-logs"
+  to = aws_instance.legacy
+  id = "i-0fedcba9876543210"
 }
 
-resource "aws_s3_bucket" "legacy" {
-  bucket = "example-legacy-logs"
+resource "aws_instance" "legacy" {
+  ami           = "ami-0123456789abcdef0"
+  instance_type = "t3.micro"
 }
 
 <span class="dim">$ terraform plan</span>
-  # aws_s3_bucket.legacy will be imported
-    resource "aws_s3_bucket" "legacy" {
-        bucket = "example-legacy-logs"
-        id     = "example-legacy-logs"
-        # (10 unchanged attributes hidden)
+  # aws_instance.legacy will be imported
+    resource "aws_instance" "legacy" {
+        ami           = "ami-0123456789abcdef0"
+        id            = "i-0fedcba9876543210"
+        instance_type = "t3.micro"
+        # (30 unchanged attributes hidden)
     }
 
 Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
       <div class="panel">
         <ul class="points">
-          <li>A bucket made in the console isn't in state, so Terraform doesn't manage it. Writing a resource block alone makes Terraform try to create it, which fails because it already exists.</li>
+          <li>A server launched in the console isn't in state, so Terraform doesn't manage it. Writing a resource block alone makes Terraform launch a second one next to it. For named things like a security group or an ECS service, the create fails because the name is taken.</li>
           <li>An <code>import</code> block (Terraform 1.5+) adds the existing object to state at the next apply. It goes through plan and review like any other change.</li>
-          <li>The older command does it right away, outside a plan: <code>terraform import aws_s3_bucket.legacy example-legacy-logs</code>.</li>
+          <li>The older command does it right away, outside a plan: <code>terraform import aws_instance.legacy i-0fedcba9876543210</code>.</li>
           <li>After importing, run plan. Anything that differs from your code shows up as a change.</li>
         </ul>
       </div>
@@ -421,10 +423,10 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
     <div class="panel">
       <ol class="try">
         <li>Lab 1 with locking: Bob gets "Error acquiring the state lock" and waits. When he retries, nothing is lost.</li>
-        <li>Lab 1 without locking: both applies succeed, but Bob's state write replaces Alice's. Run Alice's plan. Terraform wants to create a role that already exists and to destroy Bob's role. Fix it with an import.</li>
-        <li>Lab 2: add a tag in the console. The plan shows "Objects have changed outside of Terraform", then plans to remove the tag. Apply puts it back, or add it to the code and the plan says No changes.</li>
-        <li>Suspend versioning or delete the bucket, then plan. Terraform sees it and plans to fix it.</li>
-        <li>Delete the state file. Terraform plans to create everything, even though it all exists. Restore the old version, or import both.</li>
+        <li>Lab 1 without locking: both applies succeed, but Bob's state write replaces Alice's. Run Alice's plan. Terraform wants to create a service that already exists and to destroy Bob's service. Fix it with an import.</li>
+        <li>Lab 2: add a tag to the instance in the console. The plan shows "Objects have changed outside of Terraform", then plans to remove the tag. Apply puts it back, or add it to the code and the plan says No changes.</li>
+        <li>Open SSH to the world, or terminate the instance, then plan. Terraform sees it and plans to close the port or launch a new server.</li>
+        <li>Delete the state file. Terraform plans to create everything, even though it all exists: a second server, and a security group whose name is taken. Restore the old version, or import both.</li>
       </ol>
     </div>
   </section>
@@ -517,11 +519,14 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
   PHRASE.changed = 'has changed'; SIGN.changed = '  ~ ';
   PHRASE.deleted = 'has been deleted'; SIGN.deleted = '  - ';
   var SEP = new Array(78).join('─');
-  var BUCKET = 'example-reports-prod', BID = 'aws_s3_bucket.reports', VID = 'aws_s3_bucket_versioning.reports';
+  var CLUSTER = 'example-app-prod', KID = 'aws_ecs_cluster.app';
+  var ECSARN = 'arn:aws:ecs:us-east-1:111122223333:';
+  var IID = 'aws_instance.web', GID = 'aws_security_group.web', SGID = 'sg-0123456789abcdef0', SGNAME = 'web-prod';
   var PROMPT = 'Do you want to perform these actions?\n  Terraform will perform the actions described above.\n  Only \'yes\' will be accepted to approve.\n\n  Enter a value: yes';
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function act(a, type, name, rows, why) { return { act: a, type: type, name: name, rows: rows, why: why }; }
   function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function hex(n) { var s = ''; for (var i = 0; i < n; i++) s += '0123456789abcdef'[Math.floor(Math.random() * 16)]; return s; }
   function mapDiff(from, to) {
     var keys = Object.keys(from).concat(Object.keys(to)).filter(function (k, i, a) { return a.indexOf(k) === i; }).sort();
     var out = [], same = 0;
@@ -538,27 +543,28 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
   function sameObj(a, b) { return JSON.stringify(a, Object.keys(a).sort()) === JSON.stringify(b, Object.keys(b).sort()); }
 
   /* ---------- Step-through ---------- */
-  var STATE7 = '{\n  "version": 4,\n  "serial": 7,\n  "resources": [\n    {\n      "mode": "managed",\n      "type": "aws_s3_bucket",\n      "name": "reports",\n' +
-    '      "instances": [\n        {\n          "attributes": {\n            "id": "example-reports-prod",\n            "tags": { "Environment": "prod" }\n          }\n        }\n      ]\n    }\n  ]\n}';
-  var ownerPlan = planBody([act('update', 'aws_s3_bucket', 'reports', [A(' ', 'id', q(BUCKET)),
-    M('~', 'tags', mapDiff({ Environment: 'prod' }, { Environment: 'prod', Owner: 'data-team' })),
-    M('~', 'tags_all', mapDiff({ Environment: 'prod' }, { Environment: 'prod', Owner: 'data-team' })), C('# (11 unchanged attributes hidden)')])]);
+  var IDEMO = 'i-0abcdef1234567890';
+  var STATE7 = '{\n  "version": 4,\n  "serial": 7,\n  "resources": [\n    {\n      "mode": "managed",\n      "type": "aws_instance",\n      "name": "web",\n' +
+    '      "instances": [\n        {\n          "attributes": {\n            "id": "' + IDEMO + '",\n            "instance_type": "t3.micro",\n            "tags": { "Environment": "prod" }\n          }\n        }\n      ]\n    }\n  ]\n}';
+  var ownerPlan = planBody([act('update', 'aws_instance', 'web', [A(' ', 'id', q(IDEMO)),
+    M('~', 'tags', mapDiff({ Environment: 'prod' }, { Environment: 'prod', Owner: 'web-team' })),
+    M('~', 'tags_all', mapDiff({ Environment: 'prod' }, { Environment: 'prod', Owner: 'web-team' })), C('# (30 unchanged attributes hidden)'), C('# (8 unchanged blocks hidden)')])]);
   var steps = [
     { name: '1. Code', on: ['n-cfg', 'w-cfg', 'n-tf'], l: ['read', '', ''],
       text: 'You added an Owner tag to the code. The code is what you want. It says nothing about what exists.',
-      msg: 'resource "aws_s3_bucket" "reports" {\n  bucket = "example-reports-prod"\n  tags = {\n    Environment = "prod"\n    Owner       = "data-team"\n  }\n}', plain: true },
+      msg: 'resource "aws_instance" "web" {\n  ami           = data.aws_ami.al2023.id\n  instance_type = "t3.micro"\n  tags = {\n    Environment = "prod"\n    Owner       = "web-team"\n  }\n}', plain: true },
     { name: '2. State', on: ['n-state', 'w-state', 'n-tf'], l: ['', 'read', ''],
-      text: 'Terraform reads the state. It maps the address aws_s3_bucket.reports to the bucket ID example-reports-prod and remembers its attributes from the last apply.',
+      text: 'Terraform reads the state. It maps the address aws_instance.web to the instance ID ' + IDEMO + ' and remembers its attributes from the last apply.',
       msg: '// terraform.tfstate (trimmed)\n' + STATE7, plain: true },
     { name: '3. Refresh', on: ['n-aws', 'w-aws', 'n-tf', 'n-state'], l: ['', '', 'read by ID'],
       text: 'For every object in state, Terraform calls AWS read APIs with the stored ID to get its current values. This is how it notices changes made outside Terraform. During plan the refreshed values are kept in memory only.',
-      msg: '$ terraform plan\naws_s3_bucket.reports: Refreshing state... [id=example-reports-prod]\n\n# behind the scenes: S3 read calls such as HeadBucket and\n# GetBucketTagging for example-reports-prod' },
+      msg: '$ terraform plan\naws_instance.web: Refreshing state... [id=' + IDEMO + ']\n\n# behind the scenes: EC2 read calls such as DescribeInstances and\n# DescribeInstanceAttribute for ' + IDEMO },
     { name: '4. Compare', on: ['n-cfg', 'n-aws', 'w-cfg', 'w-aws', 'n-tf'], l: ['want', '', 'have'],
-      text: 'Terraform compares what you want with what exists and plans only the difference: one tag to add, in place.',
+      text: 'Terraform compares what you want with what exists and plans only the difference: one tag to add, in place. The server keeps running.',
       msg: ownerPlan },
     { name: '5. Save', on: ['n-state', 'w-state', 'n-tf'], l: ['', 'write', ''],
       text: 'After apply, Terraform writes a whole new state file with a higher serial. If two people write at once, one write replaces the other. That is why a team needs locking.',
-      msg: '$ terraform apply\n...\naws_s3_bucket.reports: Modifying... [id=example-reports-prod]\naws_s3_bucket.reports: Modifications complete after 1s [id=example-reports-prod]\n\nApply complete! Resources: 0 added, 1 changed, 0 destroyed.\n\n# terraform.tfstate now has "serial": 8 and the Owner tag' }
+      msg: '$ terraform apply\n...\naws_instance.web: Modifying... [id=' + IDEMO + ']\naws_instance.web: Modifications complete after 1s [id=' + IDEMO + ']\n\nApply complete! Resources: 0 added, 1 changed, 0 destroyed.\n\n# terraform.tfstate now has "serial": 8 and the Owner tag' }
   ];
   var stepIx = 0;
   function renderStep() {
@@ -584,82 +590,83 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
   $('prev').addEventListener('click', function () { if (stepIx > 0) { stepIx--; renderStep(); } });
 
   /* ---------- Lab 1: locking ---------- */
-  var ROLE = { orders_app: 'orders-app', billing_app: 'billing-app' };
-  function roleAddr(r) { return 'aws_iam_role.' + r; }
-  function roleCreate(r) {
-    return act('create', 'aws_iam_role', r, [A('+', 'arn', K), A('+', 'create_date', K), A('+', 'id', K),
-      A('+', 'max_session_duration', '3600'), A('+', 'name', q(ROLE[r])), A('+', 'path', q('/')), A('+', 'unique_id', K)]);
+  var SVC = { orders: 'orders', billing: 'billing' };
+  function svcAddr(r) { return 'aws_ecs_service.' + r; }
+  function svcArn(r) { return ECSARN + 'service/' + CLUSTER + '/' + r; }
+  function svcCreate(r) {
+    return act('create', 'aws_ecs_service', r, [A('+', 'cluster', q(ECSARN + 'cluster/' + CLUSTER)), A('+', 'desired_count', '2'), A('+', 'id', K),
+      A('+', 'launch_type', K), A('+', 'name', q(SVC[r])), A('+', 'task_definition', q(r + ':1')), C('# (14 more attributes, known after apply)')]);
   }
-  function roleDelete(r) {
-    return act('delete', 'aws_iam_role', r, [A('-', 'arn', ch(q('arn:aws:iam::111122223333:role/' + ROLE[r]), 'null')),
-      A('-', 'id', ch(q(ROLE[r]), 'null')), A('-', 'name', ch(q(ROLE[r]), 'null')), A('-', 'path', ch(q('/'), 'null'))],
-      '(because ' + roleAddr(r) + ' is not in configuration)');
+  function svcDelete(r) {
+    return act('delete', 'aws_ecs_service', r, [A('-', 'cluster', ch(q(ECSARN + 'cluster/' + CLUSTER), 'null')), A('-', 'desired_count', '2 -> null'),
+      A('-', 'id', ch(q(svcArn(r)), 'null')), A('-', 'name', ch(q(SVC[r]), 'null')), A('-', 'task_definition', ch(q(r + ':1'), 'null'))],
+      '(because ' + svcAddr(r) + ' is not in configuration)');
   }
   function refreshOf(list) {
-    return list.map(function (a) { return a + ': Refreshing state... [id=' + (a === BID ? BUCKET : ROLE[a.split('.')[1]]) + ']'; }).join('\n');
+    return list.map(function (a) { return a + ': Refreshing state... [id=' + (a === KID ? ECSARN + 'cluster/' + CLUSTER : svcArn(a.split('.')[1])) + ']'; }).join('\n');
   }
-  function applyTx(lock, stateList, role) {
+  function applyTx(lock, stateList, svc) {
     return '$ terraform apply\n' + (lock ? 'Acquiring state lock. This may take a few moments...\n' : '') + refreshOf(stateList) + '\n\n' +
-      planBody([roleCreate(role)]) + '\n\n' + PROMPT + '\n\n' +
-      roleAddr(role) + ': Creating...\n' + roleAddr(role) + ': Creation complete after 1s [id=' + ROLE[role] + ']\n\n' +
+      planBody([svcCreate(svc)]) + '\n\n' + PROMPT + '\n\n' +
+      svcAddr(svc) + ': Creating...\n' + svcAddr(svc) + ': Creation complete after 1s [id=' + svcArn(svc) + ']\n\n' +
       'Apply complete! Resources: 1 added, 0 changed, 0 destroyed.' + (lock ? '\nReleasing state lock. This may take a few moments...' : '');
   }
   var LOCKERR = '$ terraform apply\nAcquiring state lock. This may take a few moments...\n╷\n│ Error: Error acquiring the state lock\n│\n' +
     '│ Error message: operation error S3: PutObject, https response error\n│ StatusCode: 412, RequestID: EXAMPLE9K8J7H6G5F, HostID: EXAMPLEhostid=,\n' +
     '│ api error PreconditionFailed: At least one of the pre-conditions you\n│ specified did not hold\n│ Lock Info:\n' +
-    '│   ID:        6f1c2a7e-4b3d-4e5f-9a0b-1c2d3e4f5a6b\n│   Path:      example-tfstate-111122223333/reports/prod/terraform.tfstate\n' +
+    '│   ID:        6f1c2a7e-4b3d-4e5f-9a0b-1c2d3e4f5a6b\n│   Path:      example-tfstate-111122223333/app/prod/terraform.tfstate\n' +
     '│   Operation: OperationTypeApply\n│   Who:       alice@alice-laptop\n│   Version:   1.11.0\n│   Created:   2026-12-06 09:00:00.412345 +0000 UTC\n│   Info:\n│\n│\n' +
     '│ Terraform acquires a state lock to protect the state from being written\n│ by multiple users at the same time. Please resolve the issue above and try\n' +
     '│ again. For most commands, you can disable locking with the "-lock=false"\n│ flag, but this is not recommended.\n╵';
   var L = { lock: true };
   function freshL(lock) {
-    return { lock: lock, phase: 'start', serial: 7, state: [BID], aws: [BID], holder: null,
+    return { lock: lock, phase: 'start', serial: 7, state: [KID], aws: [KID], holder: null,
       alice: '$ terraform apply   # not run yet', bob: '$ terraform apply   # not run yet', log: [] };
   }
   function lg(t, text, cls) { L.log.push({ t: t, text: text, cls: cls || '' }); }
   function race() {
-    var orders = roleAddr('orders_app'), billing = roleAddr('billing_app');
+    var orders = svcAddr('orders'), billing = svcAddr('billing');
     if (L.lock) {
       lg('09:00:00', 'Alice runs apply and takes the lock: terraform.tfstate.tflock now exists.');
       lg('09:00:01', 'Bob runs apply. The lock object already exists, so S3 rejects his conditional write. He gets "Error acquiring the state lock" and nothing happens.', 'bad');
-      lg('09:00:04', 'Alice creates orders-app and writes state serial 8.');
+      lg('09:00:04', 'Alice creates the orders service and writes state serial 8.');
       lg('09:00:05', 'Alice releases the lock.', 'good');
-      L.alice = applyTx(true, [BID], 'orders_app');
+      L.alice = applyTx(true, [KID], 'orders');
       L.bob = LOCKERR;
-      L.state = [BID, orders]; L.aws = [BID, orders]; L.serial = 8; L.phase = 'blocked';
+      L.state = [KID, orders]; L.aws = [KID, orders]; L.serial = 8; L.phase = 'blocked';
     } else {
       lg('09:00:00', 'Alice runs apply. There is no lock to take. She reads state serial 7.');
       lg('09:00:01', 'Bob runs apply. He also reads serial 7. Neither knows about the other.');
-      lg('09:00:04', 'Alice creates orders-app. Bob creates billing-app.');
-      lg('09:00:05', 'Alice writes state serial 8: the bucket and orders_app.');
-      lg('09:00:06', 'Bob writes state serial 8: the bucket and billing_app. It replaces Alice\'s file.', 'bad');
-      lg('', 'orders-app still exists in AWS, but the state no longer lists it. Terraform has forgotten it owns it.', 'bad');
-      L.alice = applyTx(false, [BID], 'orders_app');
-      L.bob = applyTx(false, [BID], 'billing_app');
-      L.state = [BID, billing]; L.aws = [BID, orders, billing]; L.serial = 8; L.phase = 'lost';
+      lg('09:00:04', 'Alice creates the orders service. Bob creates the billing service.');
+      lg('09:00:05', 'Alice writes state serial 8: the cluster and orders.');
+      lg('09:00:06', 'Bob writes state serial 8: the cluster and billing. It replaces Alice\'s file.', 'bad');
+      lg('', 'The orders service is still running its tasks in AWS, but the state no longer lists it. Terraform has forgotten it owns it.', 'bad');
+      L.alice = applyTx(false, [KID], 'orders');
+      L.bob = applyTx(false, [KID], 'billing');
+      L.state = [KID, billing]; L.aws = [KID, orders, billing]; L.serial = 8; L.phase = 'lost';
     }
   }
   function alicePlan() {
-    var acts = [roleDelete('billing_app'), roleCreate('orders_app')];
-    L.alice = '$ terraform plan\n' + refreshOf([BID, roleAddr('billing_app')]) + '\n\n' + planBody(acts);
-    lg('09:10:00', 'Alice runs plan. The state lists billing_app, which her branch doesn\'t have, so Terraform plans to destroy Bob\'s role. It also plans to create orders-app, which already exists: apply would fail with EntityAlreadyExists.', 'bad');
+    var acts = [svcDelete('billing'), svcCreate('orders')];
+    L.alice = '$ terraform plan\n' + refreshOf([KID, svcAddr('billing')]) + '\n\n' + planBody(acts);
+    lg('09:10:00', 'Alice runs plan. The state lists billing, which her branch doesn\'t have, so Terraform plans to destroy Bob\'s service. It also plans to create orders, which already exists: apply would fail with "InvalidParameterException: Creation of service was not idempotent."', 'bad');
     L.phase = 'planned';
   }
   function aliceFix() {
-    var orders = roleAddr('orders_app');
-    L.alice = '$ git pull origin main   # now has billing_app too\n\n$ terraform import aws_iam_role.orders_app orders-app\n' +
+    var orders = svcAddr('orders');
+    L.alice = '$ git pull origin main   # now has the billing service too\n\n$ terraform import aws_ecs_service.orders ' + CLUSTER + '/orders\n' +
       (L.lock ? 'Acquiring state lock. This may take a few moments...\n' : '') +
-      orders + ': Importing from ID "orders-app"...\n' + orders + ': Import prepared!\n  Prepared aws_iam_role for import\n' +
-      orders + ': Refreshing state... [id=orders-app]\n\nImport successful!\n\nThe resources that were imported are shown above. These resources are now in\n' +
+      orders + ': Importing from ID "' + CLUSTER + '/orders"...\n' + orders + ': Import prepared!\n  Prepared aws_ecs_service for import\n' +
+      orders + ': Refreshing state... [id=' + svcArn('orders') + ']\n\nImport successful!\n\nThe resources that were imported are shown above. These resources are now in\n' +
       'your Terraform state and will henceforth be managed by Terraform.\n\n' + (L.lock ? 'Releasing state lock. This may take a few moments...\n\n' : '') + '$ terraform plan\n' +
-      refreshOf([BID, roleAddr('billing_app'), orders]) + '\n\n' + NOCHANGES;
-    lg('09:15:00', 'Alice merges Bob\'s change and imports orders-app into state (serial 9). The plan now says No changes.', 'good');
-    L.state = [BID, roleAddr('billing_app'), orders]; L.serial = 9; L.phase = 'fixed';
+      refreshOf([KID, svcAddr('billing'), orders]) + '\n\n' + NOCHANGES;
+    lg('09:15:00', 'Alice merges Bob\'s change and imports the orders service into state (serial 9). The plan now says No changes.', 'good');
+    L.state = [KID, svcAddr('billing'), orders]; L.serial = 9; L.phase = 'fixed';
   }
   function bobRetry() {
-    L.bob = '$ git pull origin main   # now has orders_app too\n\n' + applyTx(true, [BID, roleAddr('orders_app')], 'billing_app');
-    lg('09:06:00', 'Bob pulls main and applies again. He reads serial 8, which has Alice\'s role, adds billing-app and writes serial 9. Nothing was lost.', 'good');
-    L.state = [BID, roleAddr('orders_app'), roleAddr('billing_app')]; L.aws = L.state.slice(); L.serial = 9; L.phase = 'done';
+    L.bob = '$ git pull origin main   # now has the orders service too\n\n' + applyTx(true, [KID, svcAddr('orders')], 'billing');
+    lg('09:06:00', 'Bob pulls main and applies again. He reads serial 8, which has Alice\'s service, adds billing and writes serial 9. Nothing was lost.', 'good');
+    L.state = [KID, svcAddr('orders'), svcAddr('billing')]; L.aws = L.state.slice(); L.serial = 9; L.phase = 'done';
   }
   function renderL() {
     var segs = document.querySelectorAll('[data-lock]');
@@ -676,7 +683,7 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
     pill.className = 'pill' + (L.lock ? ' ok' : ' bad');
     $('l-state').innerHTML = L.state.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('');
     $('l-aws').innerHTML = L.aws.map(function (a) {
-      var name = a === BID ? 'S3 bucket ' + BUCKET : 'IAM role ' + ROLE[a.split('.')[1]], orphan = L.state.indexOf(a) < 0;
+      var name = a === KID ? 'ECS cluster ' + CLUSTER : 'ECS service ' + SVC[a.split('.')[1]] + ' (2 tasks)', orphan = L.state.indexOf(a) < 0;
       return '<li' + (orphan ? ' class="orphan"' : '') + '>' + esc(name) + (orphan ? ' · not in state' : '') + '</li>';
     }).join('');
     $('l-log').innerHTML = L.log.length ? L.log.map(function (e) {
@@ -692,34 +699,43 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
   $('l-reset').addEventListener('click', function () { L = freshL(L.lock); renderL(); });
 
   /* ---------- Lab 2: drift and lost state ---------- */
+  // Two resources: aws_instance.web (tags drift, terminate) and aws_security_group.web
+  // (someone opens SSH to the world). Addresses print in order: aws_instance, aws_security_group.
   var D;
+  var FIRST_ID = 'i-0abcdef1234567890';
   function freshD() {
-    return { cost: false, lost: false, real: { exists: true, tags: { Environment: 'prod' }, ver: 'Enabled' },
-      state: { tags: { Environment: 'prod' }, ver: 'Enabled' }, last: null };
+    return { cost: false, lost: false, real: { exists: true, id: FIRST_ID, tags: { Environment: 'prod' }, ssh: false },
+      state: { id: FIRST_ID, tags: { Environment: 'prod' }, ssh: false }, last: null };
   }
-  function want() { var t = { Environment: 'prod' }; if (D.cost) t.CostCenter = '1234'; return { tags: t, ver: 'Enabled' }; }
-  function bucketCreate(tags) {
-    return act('create', 'aws_s3_bucket', 'reports', [A('+', 'arn', K), A('+', 'bucket', q(BUCKET)), A('+', 'bucket_domain_name', K),
-      A('+', 'force_destroy', 'false'), A('+', 'id', K), M('+', 'tags', allEntries('+', tags)), M('+', 'tags_all', allEntries('+', tags))]);
+  function want() { var t = { Environment: 'prod' }; if (D.cost) t.CostCenter = '1234'; return { tags: t, ssh: false }; }
+  function instCreate(tags) {
+    return act('create', 'aws_instance', 'web', [A('+', 'ami', q('ami-0123456789abcdef0')), A('+', 'arn', K), A('+', 'id', K), A('+', 'instance_type', q('t3.micro')),
+      A('+', 'public_ip', K), M('+', 'tags', allEntries('+', tags)), M('+', 'tags_all', allEntries('+', tags)), A('+', 'vpc_security_group_ids', K)]);
   }
-  function verCreate() {
-    return act('create', 'aws_s3_bucket_versioning', 'reports', [A('+', 'bucket', K), A('+', 'id', K),
-      B('+', 'versioning_configuration', [A('+', 'mfa_delete', K), A('+', 'status', q('Enabled'))])]);
+  function sgCreate() {
+    return act('create', 'aws_security_group', 'web', [A('+', 'arn', K), A('+', 'id', K), A('+', 'ingress', '['),
+      C('  + {'), C('      + cidr_blocks      = ['), C('          + "0.0.0.0/0",'), C('        ]'), C('      + from_port        = 80'),
+      C('      + protocol         = "tcp"'), C('      + to_port          = 80'), C('    },'), C(']'), A('+', 'name', q(SGNAME)), A('+', 'vpc_id', q('vpc-0a1b2c3d4e5f60718'))]);
   }
-  function tagUpdate(kind, from, to) {
-    return act(kind, 'aws_s3_bucket', 'reports', [A(' ', 'id', q(BUCKET)), M('~', 'tags', mapDiff(from, to)), M('~', 'tags_all', mapDiff(from, to)),
-      C('# (11 unchanged attributes hidden)')]);
+  function tagUpdate(kind, id, from, to) {
+    return act(kind, 'aws_instance', 'web', [A(' ', 'id', q(id)), M('~', 'tags', mapDiff(from, to)), M('~', 'tags_all', mapDiff(from, to)),
+      C('# (30 unchanged attributes hidden)'), C('# (8 unchanged blocks hidden)')]);
   }
-  function verUpdate(kind, from, to) {
-    return act(kind, 'aws_s3_bucket_versioning', 'reports', [A(' ', 'id', q(BUCKET)), C('# (2 unchanged attributes hidden)'),
-      B('~', 'versioning_configuration', [A('~', 'status', ch(q(from), q(to))), C('# (1 unchanged attribute hidden)')])]);
+  // The SSH rule: s is '+' when it appeared (drift) and '-' when the plan removes it.
+  function sgUpdate(kind, s) {
+    return act(kind, 'aws_security_group', 'web', [A(' ', 'id', q(SGID)), A('~', 'ingress', '['),
+      C('  ' + s + ' {'), C('      ' + s + ' cidr_blocks      = ['), C('          ' + s + ' "0.0.0.0/0",'), C('        ]'),
+      C('      ' + s + ' from_port        = 22'), C('      ' + s + ' protocol         = "tcp"'), C('      ' + s + ' to_port          = 22'),
+      C('        # (4 unchanged attributes hidden)'), C('    },'), C('    # (1 unchanged element hidden)'), C(']'),
+      A(' ', 'name', q(SGNAME)), C('# (7 unchanged attributes hidden)')]);
   }
   // What Terraform plans: code vs real AWS (or vs nothing, if the state is gone).
   function dPlan() {
     var w = want(), r = D.real, acts = [];
-    if (D.lost || !r.exists) return [bucketCreate(w.tags), verCreate()];
-    if (!sameObj(r.tags, w.tags)) acts.push(tagUpdate('update', r.tags, w.tags));
-    if (r.ver !== w.ver) acts.push(verUpdate('update', r.ver, w.ver));
+    if (D.lost) return [instCreate(w.tags), sgCreate()];
+    if (!r.exists) acts.push(instCreate(w.tags));
+    else if (!sameObj(r.tags, w.tags)) acts.push(tagUpdate('update', r.id, r.tags, w.tags));
+    if (r.ssh) acts.push(sgUpdate('update', '-'));
     return acts;
   }
   // What refresh finds: state vs real AWS.
@@ -727,17 +743,16 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
     if (D.lost) return [];
     var s = D.state, r = D.real, out = [];
     if (!r.exists) {
-      out.push(act('deleted', 'aws_s3_bucket', 'reports', [A('-', 'arn', ch(q('arn:aws:s3:::' + BUCKET), 'null')), A('-', 'bucket', ch(q(BUCKET), 'null')),
-        A('-', 'id', ch(q(BUCKET), 'null')), M('-', 'tags', allEntries('-', s.tags, ' -> null'))]));
-      out.push(act('deleted', 'aws_s3_bucket_versioning', 'reports', [A('-', 'bucket', ch(q(BUCKET), 'null')), A('-', 'id', ch(q(BUCKET), 'null')),
-        B('-', 'versioning_configuration', [A('-', 'status', ch(q(s.ver), 'null'))])]));
-      return out;
-    }
-    if (!sameObj(s.tags, r.tags)) out.push(tagUpdate('changed', s.tags, r.tags));
-    if (s.ver !== r.ver) out.push(verUpdate('changed', s.ver, r.ver));
+      out.push(act('deleted', 'aws_instance', 'web', [A('-', 'ami', ch(q('ami-0123456789abcdef0'), 'null')), A('-', 'id', ch(q(s.id), 'null')),
+        A('-', 'instance_type', ch(q('t3.micro'), 'null')), M('-', 'tags', allEntries('-', s.tags, ' -> null'))]));
+    } else if (!sameObj(s.tags, r.tags)) out.push(tagUpdate('changed', r.id, s.tags, r.tags));
+    if (s.ssh !== r.ssh) out.push(sgUpdate('changed', '+'));
     return out;
   }
-  function dRefresh() { return D.lost ? '' : BID + ': Refreshing state... [id=' + BUCKET + ']\n' + VID + ': Refreshing state... [id=' + BUCKET + ']\n\n'; }
+  function dRefresh() {
+    if (D.lost) return '';
+    return (D.state.id ? IID + ': Refreshing state... [id=' + D.state.id + ']\n' : '') + GID + ': Refreshing state... [id=' + SGID + ']\n\n';
+  }
   function dPlanText() {
     var acts = dPlan(), drift = dDrift(), out = dRefresh();
     if (!acts.length) return out + NOCHANGES;
@@ -754,43 +769,46 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
     var text = '$ terraform apply\n' + dPlanText();
     if (!acts.length) {
       // Even with nothing to change, apply saves the refreshed real values into state.
-      if (!D.lost && D.real.exists) D.state = { tags: clone(D.real.tags), ver: D.real.ver };
+      if (!D.lost && D.real.exists) D.state = { id: D.real.id, tags: clone(D.real.tags), ssh: D.real.ssh };
       D.last = { text: text + '\n\nApply complete! Resources: 0 added, 0 changed, 0 destroyed.', sum: 'Apply complete! Resources: 0 added, 0 changed, 0 destroyed.' };
       return;
     }
+    var w = want(), newId = D.real.exists ? D.real.id : 'i-0' + hex(16);
     acts.forEach(function (a) {
-      var addr = a.type + '.' + a.name;
-      if (a.act === 'create') lines.push(addr + ': Creating...', addr + ': Creation complete after 2s [id=' + BUCKET + ']');
-      else lines.push(addr + ': Modifying... [id=' + BUCKET + ']', addr + ': Modifications complete after 1s [id=' + BUCKET + ']');
+      var addr = a.type + '.' + a.name, id = a.type === 'aws_instance' ? newId : SGID;
+      if (a.act === 'create') lines.push(addr + ': Creating...', addr + ': Creation complete after ' + (a.type === 'aws_instance' ? '13s' : '2s') + ' [id=' + id + ']');
+      else lines.push(addr + ': Modifying... [id=' + id + ']', addr + ': Modifications complete after 1s [id=' + id + ']');
     });
     var n = counts(acts), sum = 'Apply complete! Resources: ' + n.add + ' added, ' + n.chg + ' changed, ' + n.del + ' destroyed.';
-    var w = want();
-    D.real = { exists: true, tags: clone(w.tags), ver: w.ver };
-    D.state = { tags: clone(w.tags), ver: w.ver };
+    D.real = { exists: true, id: newId, tags: clone(w.tags), ssh: false };
+    D.state = { id: newId, tags: clone(w.tags), ssh: false };
     D.lost = false;
     D.last = { text: text + '\n\n' + PROMPT + '\n\n' + lines.join('\n') + '\n\n' + sum, sum: sum };
   }
   function dImport() {
-    var one = function (addr, type) {
-      return '$ terraform import ' + addr + ' ' + BUCKET + '\n' + addr + ': Importing from ID "' + BUCKET + '"...\n' + addr + ': Import prepared!\n  Prepared ' + type +
-        ' for import\n' + addr + ': Refreshing state... [id=' + BUCKET + ']\n\nImport successful!\n\nThe resources that were imported are shown above. These resources are now in\n' +
+    var one = function (addr, type, id) {
+      return '$ terraform import ' + addr + ' ' + id + '\n' + addr + ': Importing from ID "' + id + '"...\n' + addr + ': Import prepared!\n  Prepared ' + type +
+        ' for import\n' + addr + ': Refreshing state... [id=' + id + ']\n\nImport successful!\n\nThe resources that were imported are shown above. These resources are now in\n' +
         'your Terraform state and will henceforth be managed by Terraform.';
     };
-    D.state = { tags: clone(D.real.tags), ver: D.real.ver };
+    D.state = { id: D.real.id, tags: clone(D.real.tags), ssh: D.real.ssh };
     D.lost = false;
-    D.last = { text: one(BID, 'aws_s3_bucket') + '\n\n' + one(VID, 'aws_s3_bucket_versioning'), sum: 'Imported 2 existing objects into state' };
+    D.last = { text: one(IID, 'aws_instance', D.real.id) + '\n\n' + one(GID, 'aws_security_group', SGID), sum: 'Imported 2 existing objects into state' };
   }
   function kv(t) { return Object.keys(t).sort().map(function (k) { return k + '=' + t[k]; }).join(', '); }
+  function rules(ssh) { return '80 from 0.0.0.0/0' + (ssh ? ', 22 from 0.0.0.0/0' : ''); }
   function renderD() {
-    var r = D.real, w = want();
-    $('d-code').textContent = 'resource "aws_s3_bucket" "reports" {\n  bucket = "' + BUCKET + '"\n  tags = {\n    Environment = "prod"' +
-      (D.cost ? '\n    CostCenter  = "1234"' : '') + '\n  }\n}\n\nresource "aws_s3_bucket_versioning" "reports" {\n  bucket = aws_s3_bucket.reports.id\n  versioning_configuration {\n    status = "Enabled"\n  }\n}';
+    var r = D.real;
+    $('d-code').textContent = 'resource "aws_instance" "web" {\n  ami                    = data.aws_ami.al2023.id\n  instance_type          = "t3.micro"\n  vpc_security_group_ids = [aws_security_group.web.id]\n  tags = {\n    Environment = "prod"' +
+      (D.cost ? '\n    CostCenter  = "1234"' : '') + '\n  }\n}\n\nresource "aws_security_group" "web" {\n  name   = "' + SGNAME + '"\n  vpc_id = var.vpc_id\n  ingress {\n    from_port   = 80\n    to_port     = 80\n    protocol    = "tcp"\n    cidr_blocks = ["0.0.0.0/0"]\n  }\n}';
     $('d-state').innerHTML = D.lost
       ? '<ul class="items"><li class="orphan">terraform.tfstate is gone</li></ul>'
-      : '<ul class="items"><li>' + BID + '<br>tags: ' + esc(kv(D.state.tags)) + '</li><li>' + VID + '<br>status: ' + D.state.ver + '</li></ul>';
-    $('d-aws').innerHTML = r.exists
-      ? '<ul class="items"><li' + (D.lost ? ' class="orphan"' : '') + '>bucket ' + BUCKET + '<br>tags: ' + esc(kv(r.tags)) + '<br>versioning: ' + r.ver + '</li></ul>'
-      : '<ul class="items"><li class="empty">The bucket is gone.</li></ul>';
+      : '<ul class="items"><li>' + IID + '<br>id: ' + D.state.id + '<br>tags: ' + esc(kv(D.state.tags)) + '</li><li>' + GID + '<br>ingress: ' + rules(D.state.ssh) + '</li></ul>';
+    var orphan = D.lost ? ' class="orphan"' : '';
+    $('d-aws').innerHTML = '<ul class="items">' + (r.exists
+      ? '<li' + orphan + '>instance ' + r.id + ' · running<br>tags: ' + esc(kv(r.tags)) + '</li>'
+      : '<li class="empty">The instance was terminated.</li>') +
+      '<li' + orphan + (r.ssh && !D.lost ? ' class="orphan"' : '') + '>security group ' + SGNAME + '<br>ingress: ' + rules(r.ssh) + '</li></ul>';
     var acts = dPlan();
     if (D.last) {
       $('d-out').innerHTML = colorize(D.last.text);
@@ -804,10 +822,10 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
       $('d-sum').className = 'status ' + (D.lost || (drift.length && acts.length) ? 'bad' : acts.length ? 'add' : 'ok');
     }
     $('d-tag').disabled = !r.exists || 'CostCenter' in r.tags;
-    $('d-suspend').disabled = !r.exists || r.ver !== 'Enabled';
+    $('d-ssh').disabled = r.ssh;
     $('d-delete').disabled = !r.exists;
     $('d-apply').disabled = D.lost && r.exists;
-    $('d-apply').title = $('d-apply').disabled ? 'Applying now would try to create a bucket that already exists. Restore or import first.' : '';
+    $('d-apply').title = $('d-apply').disabled ? 'Applying now would launch a second server and fail on the security group name that already exists. Restore or import first.' : '';
     $('d-accept').disabled = D.cost || !r.exists || !('CostCenter' in r.tags);
     $('d-lose').disabled = D.lost;
     $('d-restore').disabled = !D.lost;
@@ -815,7 +833,7 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
   }
   function dDo(fn) { return function () { D.last = null; fn(); renderD(); }; }
   $('d-tag').addEventListener('click', dDo(function () { D.real.tags.CostCenter = '1234'; }));
-  $('d-suspend').addEventListener('click', dDo(function () { D.real.ver = 'Suspended'; }));
+  $('d-ssh').addEventListener('click', dDo(function () { D.real.ssh = true; }));
   $('d-delete').addEventListener('click', dDo(function () { D.real.exists = false; }));
   $('d-plan').addEventListener('click', dDo(function () {}));
   $('d-apply').addEventListener('click', function () { dApply(); renderD(); });
@@ -836,14 +854,14 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.</pre>
 I am learning Terraform state. Act as a patient tutor and help me understand it well enough to explain it to a coworker. This is one page in a series: Terraform basics -> State -> Variables, outputs and modules.
 
 Cover exactly these points:
-1. What state is: a JSON file (terraform.tfstate by default) that maps each resource address in the code, like aws_s3_bucket.reports (or aws_instance.app[0], or module.x.aws_s3_bucket.this), to the real object's ID, like the bucket example-reports-prod, and caches its attributes. terraform state list shows the addresses. The serial goes up on every write.
+1. What state is: a JSON file (terraform.tfstate by default) that maps each resource address in the code, like aws_instance.web (or aws_instance.app[0], or module.x.aws_ecs_cluster.this), to the real object's ID, like the EC2 instance i-0abcdef1234567890, and caches its attributes. terraform state list shows the addresses. The serial goes up on every write.
 2. How plan uses it: Terraform reads the code, reads the state, refreshes each object in state by calling AWS read APIs with the stored ID, then compares the code with what really exists and plans only the difference. After apply it writes a whole new state file.
-3. Drift: when someone changes a resource in the console, the next plan shows "Objects have changed outside of Terraform" and then plans to undo it. You either apply to put it back, or change the code to match. terraform plan -refresh-only shows only drift, and terraform apply -refresh-only accepts it into state. If the object was deleted, the plan creates it again.
+3. Drift: when someone changes a resource in the console (adds a tag to an EC2 instance, or opens SSH port 22 to 0.0.0.0/0 on its security group), the next plan shows "Objects have changed outside of Terraform" and then plans to undo it. You either apply to put it back, or change the code to match. terraform plan -refresh-only shows only drift, and terraform apply -refresh-only accepts it into state. If the instance was terminated, the plan launches a new one (with a new instance ID).
 4. Why a team needs remote state: local state lives on one laptop. The S3 backend (bucket, key, region, encrypt) keeps one shared copy, and the state bucket should have versioning on.
-5. Locking: without a lock, two applies at the same time both read the same state and the last write wins, so a resource can exist in AWS but be missing from state. Its owner's next plan then wants to create something that already exists (EntityAlreadyExists) and can even plan to destroy a teammate's resource. With use_lockfile = true (added in Terraform 1.10, generally available since 1.11) the S3 backend writes a .tflock object with a conditional write, and the second run fails with "Error acquiring the state lock" until the first finishes. The older DynamoDB table (dynamodb_table) is deprecated for the S3 backend since 1.11. Locking is opt-in. Mention -lock-timeout and terraform force-unlock briefly.
-6. Losing the state: Terraform forgets what it owns and plans to create everything again, which fails for named resources that already exist. Recover by restoring an earlier version from the versioned state bucket, or by importing.
+5. Locking: without a lock, two applies at the same time both read the same state and the last write wins, so a resource can exist in AWS but be missing from state. Its owner's next plan then wants to create something that already exists (for an ECS service: InvalidParameterException "Creation of service was not idempotent") and can even plan to destroy a teammate's resource. The fix is to merge the code and import the lost resource (terraform import aws_ecs_service.orders example-app-prod/orders). With use_lockfile = true (added in Terraform 1.10, generally available since 1.11) the S3 backend writes a .tflock object with a conditional write, and the second run fails with "Error acquiring the state lock" until the first finishes. The older DynamoDB table (dynamodb_table) is deprecated for the S3 backend since 1.11. Locking is opt-in. Mention -lock-timeout and terraform force-unlock briefly.
+6. Losing the state: Terraform forgets what it owns and plans to create everything again: an unnamed EC2 instance gets a second copy (and a second bill), and named resources like a security group fail because the name already exists. Recover by restoring an earlier version from the versioned state bucket, or by importing.
 7. State holds secrets in plain text (for example a database password). sensitive = true only hides values in plan output. Never commit state (gitignore .terraform/, *.tfstate, *.tfstate.*, but commit .terraform.lock.hcl), encrypt the state bucket, restrict who can read it with IAM, and prefer keeping secrets out of Terraform, for example manage_master_user_password = true on aws_db_instance.
-8. Importing existing resources: an import block (to and id, Terraform 1.5+) brings an existing object into state through the normal plan ("will be imported", "Plan: 1 to import, ...") and apply. The older terraform import ADDRESS ID command does it immediately. After importing, plan shows anything that differs from the code.
+8. Importing existing resources, such as an EC2 instance launched in the console: an import block (to and id, Terraform 1.5+) brings an existing object into state through the normal plan ("will be imported", "Plan: 1 to import, ...") and apply. The older terraform import ADDRESS ID command does it immediately. After importing, plan shows anything that differs from the code.
 
 Use real examples (HCL, terraform CLI commands and plan output) when you explain.
 </script>

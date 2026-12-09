@@ -192,10 +192,10 @@ input[type="number"] { font: 500 .9rem var(--mono); padding: 8px 10px; border-ra
         <text class="node-sub" x="350" y="80" text-anchor="middle">local.prefix</text>
         <rect class="node" id="n-res" x="430" y="30" width="120" height="70" rx="10"/>
         <text class="node-title" x="490" y="60" text-anchor="middle">resource</text>
-        <text class="node-sub" x="490" y="80" text-anchor="middle">aws_s3_bucket</text>
+        <text class="node-sub" x="490" y="80" text-anchor="middle">aws_instance</text>
         <rect class="node" id="n-out" x="570" y="30" width="140" height="70" rx="10"/>
         <text class="node-title" x="640" y="60" text-anchor="middle">output</text>
-        <text class="node-sub" x="640" y="80" text-anchor="middle">bucket_name</text>
+        <text class="node-sub" x="640" y="80" text-anchor="middle">instance_ids</text>
       </svg>
     </div>
     <div class="steps" id="steps" role="group" aria-label="Steps"></div>
@@ -216,11 +216,12 @@ input[type="number"] { font: 500 .9rem var(--mono); padding: 8px 10px; border-ra
   source = "./modules/app-env"           <span class="dim"># local folder</span>
 }
 
-module "logs_bucket" {
-  source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "~&gt; 5.0"                     <span class="dim"># registry; v5 is built for AWS provider v6</span>
+module "bastion" {
+  source  = "terraform-aws-modules/ec2-instance/aws"
+  version = "~&gt; 6.0"                     <span class="dim"># registry; v6 is built for AWS provider v6</span>
 
-  bucket = "example-logs-111122223333"
+  name          = "example-bastion"
+  instance_type = "t3.micro"
 }
 
 module "shared" {
@@ -229,7 +230,7 @@ module "shared" {
       <div class="panel">
         <ul class="points">
           <li><strong>Local</strong> modules are folders in your repo. They change when your code changes.</li>
-          <li><strong>Registry</strong> modules come from registry.terraform.io or a private registry. Pin them with <code>version</code>: <code>~&gt; 5.0</code> allows any 5.x but not 6.0. A module declares its own provider requirements, so pick a module version that supports the provider version your root module uses.</li>
+          <li><strong>Registry</strong> modules come from registry.terraform.io or a private registry. Pin them with <code>version</code>: <code>~&gt; 6.0</code> allows any 6.x but not 7.0. A module declares its own provider requirements, so pick a module version that supports the provider version your root module uses.</li>
           <li><strong>Git</strong> sources pin with <code>?ref=</code> a tag. <code>version</code> only works for registry modules.</li>
           <li>Run <code>terraform init</code> after you add a module or change its source or version. Unpinned modules change under you.</li>
         </ul>
@@ -249,7 +250,7 @@ module "shared" {
         </div>
       </div>
       <label for="m-name" style="max-width:260px">name (both environments)
-        <input type="text" id="m-name" value="reports" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input type="text" id="m-name" value="app" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>
       <div class="envs">
         <fieldset class="panel envform" style="margin:0">
@@ -257,14 +258,14 @@ module "shared" {
           <label for="m-dev-env">environment<input type="text" id="m-dev-env" value="dev" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <label for="m-dev-type">instance_type<select id="m-dev-type"><option>t3.micro</option><option>t3.small</option><option>m7i.large</option></select></label>
           <label for="m-dev-count">instance_count<input type="number" id="m-dev-count" value="1" step="1"></label>
-          <label>versioning<button type="button" class="toggle" id="m-dev-ver" aria-pressed="false">false</button></label>
+          <label>alarms<button type="button" class="toggle" id="m-dev-alarm" aria-pressed="false">false</button></label>
         </fieldset>
         <fieldset class="panel envform" style="margin:0">
           <legend class="mono" style="font-size:.8rem;padding:0 4px">prod inputs</legend>
           <label for="m-prod-env">environment<input type="text" id="m-prod-env" value="prod" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <label for="m-prod-type">instance_type<select id="m-prod-type"><option>t3.micro</option><option>t3.small</option><option selected>m7i.large</option></select></label>
           <label for="m-prod-count">instance_count<input type="number" id="m-prod-count" value="2" step="1"></label>
-          <label>versioning<button type="button" class="toggle" id="m-prod-ver" aria-pressed="true">true</button></label>
+          <label>alarms<button type="button" class="toggle" id="m-prod-alarm" aria-pressed="true">true</button></label>
         </fieldset>
       </div>
       <button type="button" class="btn ghost" id="m-reset" style="align-self:flex-start">Reset lab</button>
@@ -294,7 +295,7 @@ module "shared" {
     <div class="panel">
       <ol class="try">
         <li>Set prod <code>instance_count</code> to 3. Prod gets <code>aws_instance.app[0]</code> to <code>[2]</code>, and <code>instance_ids</code> lists three IDs. Dev doesn't change.</li>
-        <li>Turn versioning on for dev. <code>count = var.versioning ? 1 : 0</code> creates <code>aws_s3_bucket_versioning.this[0]</code>.</li>
+        <li>Turn alarms on for dev. <code>count = var.alarms ? 1 : 0</code> creates <code>aws_cloudwatch_metric_alarm.cpu[0]</code>.</li>
         <li>The failure: set dev's environment to <code>qa</code> or its count to 7. Validation stops the plan before anything touches AWS, with your own error message.</li>
         <li>Do the same in "One root per environment". Only dev fails. Prod plans fine, because it is a separate run with its own state.</li>
         <li>Switch layouts and compare the addresses: <code>module.dev.…</code> in one shared state, or <code>module.app.…</code> in each environment's own state.</li>
@@ -389,7 +390,7 @@ module "shared" {
     '  }',
     '}',
     '',
-    'variable "versioning" {',
+    'variable "alarms" {',
     '  type    = bool',
     '  default = false',
     '}',
@@ -407,12 +408,17 @@ module "shared" {
   }
   var LOCALS_TF = '# modules/app-env/main.tf\nlocals {\n  prefix = "example-${var.name}-${var.environment}"\n' +
     '  tags   = merge(var.tags, {\n    Environment = var.environment\n    ManagedBy   = "terraform"\n  })\n}';
-  var RES_TF = LOCALS_TF + '\n\ndata "aws_ami" "al2023" {\n  most_recent = true\n  owners      = ["amazon"]\n  filter {\n    name   = "name"\n    values = ["al2023-ami-2023.*-x86_64"]\n  }\n}\n\n' +
-    'resource "aws_s3_bucket" "this" {\n  bucket = local.prefix\n  tags   = local.tags\n}\n\n' +
-    'resource "aws_s3_bucket_versioning" "this" {\n  count  = var.versioning ? 1 : 0\n  bucket = aws_s3_bucket.this.id\n  versioning_configuration {\n    status = "Enabled"\n  }\n}\n\n' +
-    'resource "aws_instance" "app" {\n  count         = var.instance_count\n  ami           = data.aws_ami.al2023.id\n  instance_type = var.instance_type\n' +
-    '  tags          = merge(local.tags, { Name = "${local.prefix}-app-${count.index}" })\n}';
-  var OUT_TF = '# modules/app-env/outputs.tf\noutput "bucket_name" {\n  description = "Name of the data bucket."\n  value       = aws_s3_bucket.this.bucket\n}\n\n' +
+  var RES_TF = LOCALS_TF + '\n\ndata "aws_ami" "ecs" {\n  most_recent = true\n  owners      = ["amazon"]\n  filter {\n    name   = "name"\n    values = ["al2023-ami-ecs-hvm-*-x86_64"]\n  }\n}\n\n' +
+    'resource "aws_ecs_cluster" "this" {\n  name = local.prefix\n  tags = local.tags\n}\n\n' +
+    '# ECS container instances: each server joins the cluster at boot\n' +
+    'resource "aws_instance" "app" {\n  count                = var.instance_count\n  ami                  = data.aws_ami.ecs.id   # ECS-optimized AL2023\n  instance_type        = var.instance_type\n' +
+    '  iam_instance_profile = "ecsInstanceRole"     # lets the ECS agent register\n' +
+    '  user_data            = "#!/bin/bash\\necho ECS_CLUSTER=${aws_ecs_cluster.this.name} >> /etc/ecs/ecs.config"\n' +
+    '  tags                 = merge(local.tags, { Name = "${local.prefix}-app-${count.index}" })\n}\n\n' +
+    'resource "aws_cloudwatch_metric_alarm" "cpu" {\n  count               = var.alarms ? 1 : 0\n  alarm_name          = "${local.prefix}-cpu-high"\n  namespace           = "AWS/ECS"\n' +
+    '  metric_name         = "CPUUtilization"\n  dimensions          = { ClusterName = aws_ecs_cluster.this.name }\n  statistic           = "Average"\n  period              = 300\n' +
+    '  evaluation_periods  = 2\n  threshold           = 80\n  comparison_operator = "GreaterThanThreshold"\n}';
+  var OUT_TF = '# modules/app-env/outputs.tf\noutput "cluster_name" {\n  description = "Name of the ECS cluster."\n  value       = aws_ecs_cluster.this.name\n}\n\n' +
     'output "instance_ids" {\n  value = aws_instance.app[*].id\n}';
 
   /* ---------- Step-through ---------- */
@@ -422,21 +428,21 @@ module "shared" {
       msg: VARIABLES_TF.join('\n') },
     { name: '2. Set', on: ['n-set', 'w-1', 'n-var'],
       text: 'Values come from terraform.tfvars (loaded automatically), from -var-file or -var on the command line, or from TF_VAR_ environment variables. A required variable with no value makes Terraform prompt for it.',
-      msg: '# terraform.tfvars\nname           = "reports"\nenvironment    = "prod"\ninstance_count = 2\n\n# or on the command line\n$ terraform plan -var-file=prod.tfvars\n$ terraform plan -var="instance_count=3"\n$ export TF_VAR_instance_count=3\n\n' +
+      msg: '# terraform.tfvars\nname           = "app"\nenvironment    = "prod"\ninstance_count = 2\n\n# or on the command line\n$ terraform plan -var-file=prod.tfvars\n$ terraform plan -var="instance_count=3"\n$ export TF_VAR_instance_count=3\n\n' +
         '# lowest to highest: default, TF_VAR_ variables, terraform.tfvars,\n# *.auto.tfvars, then -var and -var-file in the order given' },
     { name: '3. Locals', on: ['n-var', 'w-2', 'n-local'],
       text: 'A local is a named expression inside the module. It is not an input, so callers can\'t set it. Use it to build a value once, like a name prefix or a common set of tags, instead of repeating it.',
       msg: LOCALS_TF },
     { name: '4. Use', on: ['n-local', 'w-3', 'n-res'],
-      text: 'Resources read var.* and local.*. count = var.instance_count makes that many instances, addressed aws_instance.app[0], [1] and so on. count = var.versioning ? 1 : 0 is the usual way to make a resource optional.',
+      text: 'Resources read var.* and local.*. count = var.instance_count makes that many instances, addressed aws_instance.app[0], [1] and so on. count = var.alarms ? 1 : 0 is the usual way to make a resource optional.',
       msg: RES_TF },
     { name: '5. Output', on: ['n-res', 'w-4', 'n-out'],
       text: 'Outputs are the module\'s return values. In the root module, terraform output prints them after apply. A caller reads a child module\'s outputs as module.NAME.OUTPUT. sensitive = true shows <sensitive> instead of the value.',
-      msg: OUT_TF + '\n\n$ terraform output\nbucket_name = "example-reports-prod"\ninstance_ids = [\n  "i-0a1b2c3d4e5f60718",\n  "i-0f9e8d7c6b5a49382",\n]\n\n$ terraform output -raw bucket_name\nexample-reports-prod' },
+      msg: OUT_TF + '\n\n$ terraform output\ncluster_name = "example-app-prod"\ninstance_ids = [\n  "i-0a1b2c3d4e5f60718",\n  "i-0f9e8d7c6b5a49382",\n]\n\n$ terraform output -raw cluster_name\nexample-app-prod' },
     { name: '6. Module', on: ['n-set', 'n-var', 'n-local', 'n-res', 'n-out', 'w-1', 'w-2', 'w-3', 'w-4'],
       text: 'Those files together are a module. Every folder you run terraform in is the root module. Calling another folder with a module block passes the inputs as arguments and gets the outputs back.',
-      msg: 'module "prod" {\n  source = "./modules/app-env"\n\n  name           = "reports"\n  environment    = "prod"\n  instance_type  = "m7i.large"\n  instance_count = 2\n  versioning     = true\n}\n\n' +
-        'output "prod_bucket" {\n  value = module.prod.bucket_name\n}' }
+      msg: 'module "prod" {\n  source = "./modules/app-env"\n\n  name           = "app"\n  environment    = "prod"\n  instance_type  = "m7i.large"\n  instance_count = 2\n  alarms         = true\n}\n\n' +
+        'output "prod_cluster" {\n  value = module.prod.cluster_name\n}' }
   ];
   var stepIx = 0;
   function renderStep() {
@@ -467,9 +473,9 @@ module "shared" {
   var ENVS = ['dev', 'prod'];
   var S;
   function fresh() {
-    return { layout: S ? S.layout : 'blocks', name: 'reports',
-      dev: { environment: 'dev', type: 't3.micro', count: '1', versioning: false },
-      prod: { environment: 'prod', type: 'm7i.large', count: '2', versioning: true } };
+    return { layout: S ? S.layout : 'blocks', name: 'app',
+      dev: { environment: 'dev', type: 't3.micro', count: '1', alarms: false },
+      prod: { environment: 'prod', type: 'm7i.large', count: '2', alarms: true } };
   }
   function hid(s) {
     var h1 = 0x811c9dc5, h2 = 0x01000193;
@@ -483,7 +489,7 @@ module "shared" {
       '  environment    = ' + (S.layout === 'blocks' ? q(e.environment) : 'var.environment'),
       '  instance_type  = ' + (S.layout === 'blocks' ? q(e.type) : 'var.instance_type'),
       '  instance_count = ' + (S.layout === 'blocks' ? (e.count === '' ? '' : e.count) : 'var.instance_count'),
-      '  versioning     = ' + (S.layout === 'blocks' ? String(e.versioning) : 'var.versioning')];
+      '  alarms         = ' + (S.layout === 'blocks' ? String(e.alarms) : 'var.alarms')];
   }
   // Returns { text, lines: { dev: { name, environment, instance_count }, prod: ... } } with 1-based line numbers.
   function rootCode() {
@@ -496,18 +502,18 @@ module "shared" {
         args(k).forEach(function (l) { L.push(l); var m = /^  (name|environment|instance_count) /.exec(l); if (m) mark(k, m[1]); });
         L.push('}', '');
       });
-      L.push('output "dev_bucket" {', '  value = module.dev.bucket_name', '}', '', 'output "prod_bucket" {', '  value = module.prod.bucket_name', '}', '',
+      L.push('output "dev_cluster" {', '  value = module.dev.cluster_name', '}', '', 'output "prod_cluster" {', '  value = module.prod.cluster_name', '}', '',
         'output "prod_instance_ids" {', '  value = module.prod.instance_ids', '}');
     } else {
       L.push('# envs/dev/main.tf and envs/prod/main.tf are the same,', '# apart from the backend key. Each has its own state', '# and a variables.tf declaring these five variables.',
-        'terraform {', '  backend "s3" {', '    bucket       = "example-tfstate-111122223333"', '    key          = "reports/dev/terraform.tfstate"',
+        'terraform {', '  backend "s3" {', '    bucket       = "example-tfstate-111122223333"', '    key          = "app/dev/terraform.tfstate"',
         '    region       = "us-east-1"', '    use_lockfile = true', '  }', '}', '', 'module "app" {');
       args('dev').forEach(function (l) { L.push(l); var m = /^  (name|environment|instance_count) /.exec(l); if (m) { mark('dev', m[1]); mark('prod', m[1]); } });
-      L.push('}', '', 'output "bucket_name" {', '  value = module.app.bucket_name', '}', '', 'output "instance_ids" {', '  value = module.app.instance_ids', '}');
+      L.push('}', '', 'output "cluster_name" {', '  value = module.app.cluster_name', '}', '', 'output "instance_ids" {', '  value = module.app.instance_ids', '}');
       ENVS.forEach(function (k) {
         var e = S[k];
         L.push('', '# envs/' + k + '/terraform.tfvars', 'name           = ' + q(S.name), 'environment    = ' + q(e.environment),
-          'instance_type  = ' + q(e.type), 'instance_count = ' + e.count, 'versioning     = ' + e.versioning);
+          'instance_type  = ' + q(e.type), 'instance_count = ' + e.count, 'alarms         = ' + e.alarms);
       });
     }
     // Line numbers are counted from the top of main.tf, so drop the comment lines in "roots" mode.
@@ -531,10 +537,10 @@ module "shared" {
   }
   function resources(k) {
     var e = S[k], mod = S.layout === 'blocks' ? 'module.' + k : 'module.app', prefix = 'example-' + S.name + '-' + e.environment, out = [];
-    out.push([mod + '.data.aws_ami.al2023', 'read only']);
-    out.push([mod + '.aws_s3_bucket.this', 'bucket = ' + prefix + ', tags Environment=' + e.environment + ', ManagedBy=terraform']);
-    if (e.versioning) out.push([mod + '.aws_s3_bucket_versioning.this[0]', 'status = Enabled']);
-    for (var i = 0; i < Number(e.count); i++) out.push([mod + '.aws_instance.app[' + i + ']', e.type + ', Name=' + prefix + '-app-' + i]);
+    out.push([mod + '.data.aws_ami.ecs', 'read only']);
+    out.push([mod + '.aws_ecs_cluster.this', 'name = ' + prefix + ', tags Environment=' + e.environment + ', ManagedBy=terraform']);
+    if (e.alarms) out.push([mod + '.aws_cloudwatch_metric_alarm.cpu[0]', prefix + '-cpu-high: cluster CPUUtilization > 80%']);
+    for (var i = 0; i < Number(e.count); i++) out.push([mod + '.aws_instance.app[' + i + ']', e.type + ', Name=' + prefix + '-app-' + i + ', joins cluster ' + prefix]);
     return { list: out, prefix: prefix, ids: Array.apply(null, Array(Number(e.count))).map(function (_, i) { return hid(prefix + '-' + i); }) };
   }
   function listOut(name, ids) { return name + ' = [\n' + ids.map(function (i) { return '  "' + i + '",'; }).join('\n') + '\n]'; }
@@ -542,15 +548,15 @@ module "shared" {
     var segs = document.querySelectorAll('[data-layout]');
     for (var i = 0; i < segs.length; i++) segs[i].setAttribute('aria-pressed', String(segs[i].dataset.layout === S.layout));
     ENVS.forEach(function (k) {
-      var b = $('m-' + k + '-ver');
-      b.setAttribute('aria-pressed', String(S[k].versioning)); b.textContent = String(S[k].versioning);
+      var b = $('m-' + k + '-alarm');
+      b.setAttribute('aria-pressed', String(S[k].alarms)); b.textContent = String(S[k].alarms);
     });
     var code = rootCode(), blocks = S.layout === 'blocks';
     $('m-code').innerHTML = colorizeCode(code.text);
     var errs = { dev: validate('dev', code), prod: validate('prod', code) }, res = {}, sums = {};
     var anyErr = errs.dev.length || errs.prod.length;
     ENVS.forEach(function (k) {
-      var box = $('m-res-' + k), failed = errs[k].length || (blocks && anyErr), stateLbl = blocks ? 'state: shared terraform.tfstate' : 'state: reports/' + k + '/terraform.tfstate';
+      var box = $('m-res-' + k), failed = errs[k].length || (blocks && anyErr), stateLbl = blocks ? 'state: shared terraform.tfstate' : 'state: app/' + k + '/terraform.tfstate';
       box.className = 'res' + (failed ? ' gone' : '');
       if (failed) {
         box.innerHTML = '<h3>' + k + ' <span class="pill">' + esc(stateLbl) + '</span></h3>' + (errs[k].length
@@ -570,7 +576,7 @@ module "shared" {
       if (!anyErr) {
         var total = res.dev.list.length + res.prod.list.length - 2;
         $('m-sum').textContent = 'terraform plan (both modules in one run): Plan: ' + total + ' to add, 0 to change, 0 to destroy.';
-        outs = '<pre aria-label="terraform output">' + colorizeCode('$ terraform output   # after apply\ndev_bucket = "' + res.dev.prefix + '"\nprod_bucket = "' + res.prod.prefix + '"\n' + listOut('prod_instance_ids', res.prod.ids)) + '</pre>';
+        outs = '<pre aria-label="terraform output">' + colorizeCode('$ terraform output   # after apply\ndev_cluster = "' + res.dev.prefix + '"\nprod_cluster = "' + res.prod.prefix + '"\n' + listOut('prod_instance_ids', res.prod.ids)) + '</pre>';
       } else {
         $('m-sum').textContent = 'Error: Invalid value for variable. Nothing was planned for either environment.';
         outs = '<pre>' + colorizeCode('$ terraform output\n# nothing yet: the plan failed') + '</pre>';
@@ -578,11 +584,11 @@ module "shared" {
     } else {
       $('m-sum').textContent = ENVS.map(function (k) { return 'envs/' + k + ': ' + (errs[k].length ? 'Error: Invalid value for variable' : sums[k]); }).join(' · ');
       ENVS.forEach(function (k) {
-        if (!errs[k].length) outs += '<pre aria-label="terraform output for ' + k + '">' + colorizeCode('$ cd envs/' + k + ' && terraform output   # after apply\nbucket_name = "' + res[k].prefix + '"\n' + listOut('instance_ids', res[k].ids)) + '</pre>';
+        if (!errs[k].length) outs += '<pre aria-label="terraform output for ' + k + '">' + colorizeCode('$ cd envs/' + k + ' && terraform output   # after apply\ncluster_name = "' + res[k].prefix + '"\n' + listOut('instance_ids', res[k].ids)) + '</pre>';
       });
     }
     if (res.dev && res.prod && res.dev.prefix === res.prod.prefix)
-      outs += '<p class="status bad">Both environments would create the bucket ' + esc(res.dev.prefix) + '. S3 bucket names are global, so the second create fails at apply time. Validation can\'t catch this one.</p>';
+      outs += '<p class="status bad">Both environments would use the ECS cluster ' + esc(res.dev.prefix) + '. Cluster names are unique per account and Region, and creating one that already exists just returns the existing cluster, so dev and prod would silently share it. Destroying one would delete the other\'s cluster. Validation can\'t catch this one.</p>';
     $('m-outs').innerHTML = outs;
     $('m-sum').className = 'status ' + (anyErr ? 'bad' : 'add');
   }
@@ -596,7 +602,7 @@ module "shared" {
     bind('m-' + k + '-env', function (v) { S[k].environment = v.trim(); });
     bind('m-' + k + '-type', function (v) { S[k].type = v; });
     bind('m-' + k + '-count', function (v) { S[k].count = v.trim(); });
-    $('m-' + k + '-ver').addEventListener('click', function () { S[k].versioning = !S[k].versioning; render(); });
+    $('m-' + k + '-alarm').addEventListener('click', function () { S[k].alarms = !S[k].alarms; render(); });
   });
   var lsegs = document.querySelectorAll('[data-layout]');
   for (var li = 0; li < lsegs.length; li++) lsegs[li].addEventListener('click', function (e) { S.layout = e.currentTarget.dataset.layout; render(); });
@@ -615,11 +621,11 @@ Cover exactly these points:
 1. Input variables: a variable block with a type (string, number, bool, list, map, object), an optional default that makes it optional, a description, and validation blocks (condition and error_message, for example contains(["dev", "staging", "prod"], var.environment) or can(regex(...))) that fail the plan with "Error: Invalid value for variable" before anything reaches AWS.
 2. Setting values: terraform.tfvars is loaded automatically; -var-file, -var and TF_VAR_ environment variables also work. Precedence from lowest to highest: default, TF_VAR_ variables, terraform.tfvars, *.auto.tfvars, then -var and -var-file in the order given. A required variable with no value makes Terraform prompt.
 3. Locals: named expressions inside a module, such as a name prefix built from var.name and var.environment, or merged common tags. Callers can't set them.
-4. Using them in resources: var.* and local.*, count = var.instance_count giving addresses like aws_instance.app[0], and count = var.versioning ? 1 : 0 to make a resource optional.
+4. Using them in resources: var.* and local.*, count = var.instance_count giving addresses like aws_instance.app[0], and count = var.alarms ? 1 : 0 to make a resource optional (here a CloudWatch CPU alarm on the ECS cluster). The example module builds an ECS cluster and a count of EC2 instances that join it as container instances.
 5. Outputs: output blocks with value (and description or sensitive = true, which shows <sensitive>). terraform output and terraform output -raw NAME print them in the root module, and a caller reads a child module's outputs as module.NAME.OUTPUT.
-6. Modules: a module is a folder of .tf files with variables, locals, resources and outputs, and the folder you run terraform in is the root module. A module block has a source and passes inputs as arguments. Resource addresses get a prefix, such as module.dev.aws_s3_bucket.this.
-7. Module sources and version pinning: local paths (./modules/app-env), registry modules with a version constraint (for example terraform-aws-modules/s3-bucket/aws with version = "~> 5.0", which allows 5.x but not 6.0, and must be compatible with the AWS provider version the root module uses), and git sources pinned with ?ref=; version only works for registry modules. Run terraform init after adding a module or changing its source or version.
-8. Environments: the same module for dev and prod with different inputs, either as two module blocks in one root (one state, and one apply covers both, so an error in one stops the plan for both) or as one root per environment (envs/dev, envs/prod) with its own terraform.tfvars, its own backend key and state, and possibly its own AWS role. S3 bucket names are global, so two environments must not end up with the same bucket name.
+6. Modules: a module is a folder of .tf files with variables, locals, resources and outputs, and the folder you run terraform in is the root module. A module block has a source and passes inputs as arguments. Resource addresses get a prefix, such as module.dev.aws_ecs_cluster.this or module.dev.aws_instance.app[0].
+7. Module sources and version pinning: local paths (./modules/app-env), registry modules with a version constraint (for example terraform-aws-modules/ec2-instance/aws with version = "~> 6.0", which allows 6.x but not 7.0, and must be compatible with the AWS provider version the root module uses), and git sources pinned with ?ref=; version only works for registry modules. Run terraform init after adding a module or changing its source or version.
+8. Environments: the same module for dev and prod with different inputs, either as two module blocks in one root (one state, and one apply covers both, so an error in one stops the plan for both) or as one root per environment (envs/dev, envs/prod) with its own terraform.tfvars, its own backend key and state, and possibly its own AWS role. Two environments must not end up with the same names: an ECS cluster name is unique per account and Region, and a second create with the same name returns the existing cluster, so dev and prod would silently share it.
 9. Workspaces, briefly: terraform workspace new prod and terraform.workspace give a separate state per workspace in the same backend, but with the same credentials, and the current workspace isn't visible in the code or the review, so it is easy to apply to the wrong one. They don't suit environments that need separate credentials or access controls.
 
 Use real examples (HCL, terraform CLI commands and plan output) when you explain.
